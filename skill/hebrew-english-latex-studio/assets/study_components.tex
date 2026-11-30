@@ -98,6 +98,77 @@
   }
 \cs_new_protected:Npn \__hllstudy_title:
   { \exp_args:NV \foreignlanguage \l__hllstudy_language_tl {\l__hllstudy_title_tl} }
+% Keep the native label fields plain for PDF strings and expandable lookups.
+% Record the origin independently so references preceding the exercise (and
+% aliases sharing its target) can use the original language on the next run.
+\cs_new_protected:Npn \hllstudyrefdata #1#2#3#4
+  {
+    \cs_gset:cpn {hllstudy@label@hllstudy#1.#2} {study:#1:#2}
+    \cs_gset:cpn {hllstudy@id@hllstudy#1.#2} {#3}
+    \cs_gset:cpn {hllstudy@language@hllstudy#1.#2} {#4}
+  }
+\cs_new:Npn \__hllstudy_display_fields:w #1#2#3#4#5#6\q_stop
+  {
+    {\exp_not:n {\text{\en{\mbox{#1}}}}} {\exp_not:n {#2}}
+    {\exp_not:N \foreignlanguage {\use:c {hllstudy@language@#4}} {\exp_not:n {#3}}}
+    {\exp_not:n {#4}} {\exp_not:n {#5}} \exp_not:n {#6}
+  }
+\tl_new:N \l__hllstudy_ref_target_tl
+\int_new:N \g__hllstudy_ref_serial_int
+\cs_new_protected:Npn \__hllstudy_mark_id_link:
+  {
+    % All fragments created by LuaTeX for this one link share its serial.
+    % Restore the driver before rendering the link text.
+    \cs_if_exist:NT \Hy@StartlinkName
+      {
+        \int_gincr:N \g__hllstudy_ref_serial_int
+        \cs_set_eq:NN \__hllstudy_start_link:nn \Hy@StartlinkName
+        \cs_set:Npn \Hy@StartlinkName ##1##2
+          {
+            \cs_set_eq:NN \Hy@StartlinkName \__hllstudy_start_link:nn
+            \Hy@StartlinkName
+              {##1~/HLLStudyID~(\use:c {hllstudy@id@\l__hllstudy_ref_target_tl})
+                  ~/HLLStudyTarget~(\l__hllstudy_ref_target_tl)
+                  ~/HLLStudyRef~\int_use:N \g__hllstudy_ref_serial_int}
+              {##2}
+          }
+      }
+  }
+\cs_new_protected:Npn \__hllstudy_native:Nnnn #1#2#3#4
+  {
+    \cs_if_exist:cTF {hllstudy@language@\getrefbykeydefault{#3}{anchor}{}}
+      {
+        \group_begin:
+          \tl_set:Nx \l__hllstudy_ref_target_tl {\getrefbykeydefault{#3}{anchor}{}}
+          % For the LuaTeX driver, mark only a native numbered link. Explicit
+          % \hyperref text, titles and page links have independent meanings.
+          \IfBooleanF{#2}{\str_if_eq:nnT {#4}{id}
+            {\bool_lazy_or:nnT
+               {\str_if_eq_p:ee {#3} {\use:c {hllstudy@label@\l__hllstudy_ref_target_tl}}}
+               {\str_if_eq_p:ee {\getrefnumber{#3}} {\use:c {hllstudy@id@\l__hllstudy_ref_target_tl}}}
+               {\__hllstudy_mark_id_link:}}}
+          \tl_set:cx {r@#3}
+            {\exp_last_unbraced:Nv \__hllstudy_display_fields:w {r@#3} \q_stop}
+          \IfBooleanTF{#2}{#1*}{#1}{#3}
+        \group_end:
+      }
+      { \IfBooleanTF{#2}{#1*}{#1}{#3} }
+  }
+\AddToHook{begindocument/end}
+  {
+    \if@filesw
+      \immediate\write\@mainaux{\string\providecommand\string\hllstudyrefdata[4]{}}
+    \fi
+    \NewCommandCopy \__hllstudy_native_ref \ref
+    \NewCommandCopy \__hllstudy_native_autoref \autoref
+    \NewCommandCopy \__hllstudy_native_nameref \nameref
+    \RenewDocumentCommand \ref {sm}
+      {\__hllstudy_native:Nnnn \__hllstudy_native_ref {#1}{#2}{id}}
+    \RenewDocumentCommand \autoref {sm}
+      {\__hllstudy_native:Nnnn \__hllstudy_native_autoref {#1}{#2}{id}}
+    \RenewDocumentCommand \nameref {sm}
+      {\__hllstudy_native:Nnnn \__hllstudy_native_nameref {#1}{#2}{title}}
+  }
 \cs_new_protected:Npn \__hllstudy_label:nn #1#2
   {
     % Copy frozen identity into native label state; never read the current
@@ -107,6 +178,8 @@
     \cs_set:Npx \@currentlabelname { \exp_not:V \l__hllstudy_title_tl }
     \cs_set:Npn \@currentHref { hllstudy#1.#2 }
     \label{study:#1:#2}
+    \protected@write\@auxout{}
+      {\string\hllstudyrefdata{#1}{#2}{\l__hllstudy_id_tl}{\l__hllstudy_language_tl}}
   }
 \cs_new_protected:Npn \__hllstudy_heading:nn #1#2
   {
