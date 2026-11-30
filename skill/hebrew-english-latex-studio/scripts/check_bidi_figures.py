@@ -57,9 +57,9 @@ errors far from their real cause.
      labels are the common sites). Fix: colon OUTSIDE -> \\en{Offset}: .
      Context decides the side: prose (RTL base) = colon outside the island;
      \\text in math (LTR base) = colon inside (#11); MATH after the label =
-     merge into one island per #9 (\\en{1a: $I_D$}). Islands with no Hebrew
-     after them on the line, a '&' cell boundary in between, or islands
-     inside \\text{..} are not flagged.
+     merge into one island per #9 (\\en{1a: $I_D$}). A Hebrew exercise or
+     solution label before a literal ID establishes the same context even
+     when its title is English. The heading separator follows the ID's island.
 
   -- text-inside-math checks (v3.8) -----------------------------------------
   6. LANG-RAW-IN-MATH — a bare \\h{...} or \\en{...} sitting directly in math
@@ -846,8 +846,25 @@ ARROW_ONLY_EN_PAT = re.compile(
 # the corpus: their trailing punctuation is token CONTENT (a C statement's ';',
 # an asm label's ':', an island holding only ';' as a mention), and the sweep
 # fired 8 false positives on shipped, human-reviewed pages vs 0 true ones.
+STUDY_ID = r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*'
+STUDY_LABEL = re.compile(r'(?<!\w)(?:תרגיל|פתרון[\s~]+לתרגיל)[\s~]+(?:\\mbox\s*\{\s*)?$')
+STUDY_ID_AND_COLON = rf'(?:{STUDY_ID}\s*:|\\mbox\s*\{{\s*{STUDY_ID}\s*:\s*\}})'
 EN_TRAILING_COLON_PAT = re.compile(
-    r'\\en\{(?:[^{}]|\{[^{}]*\})*[:;!?]\s*\}')
+    rf'\\en\s*\{{(?:\s*(?P<study_id>{STUDY_ID_AND_COLON})'
+    r'|(?:[^{}]|\{[^{}]*\})*[:;!?])\s*\}')
+
+
+def _trapped_punctuation_contexts(text, island):
+    """Source spans that put the island's trailing punctuation in Hebrew prose."""
+    if island.group('study_id'):
+        # The exercise label establishes the context even for an English title.
+        label = STUDY_LABEL.search(text, 0, island.start())
+        if label:
+            yield label.start(), island.end()
+    after = text[island.end():island.end() + 40]
+    hebrew = HEB_CHAR2.search(after)
+    if hebrew and not re.search(r'&|\\\\|\\par', after[:hebrew.start()]):
+        yield island.start(), island.end() + hebrew.start() + 1
 
 # B3 UNDEFINED-COMMON-MACRO — macros from packages this preamble does NOT load,
 #   so they throw "Undefined control sequence": \enquote (csquotes), \SI/\qty/
@@ -3157,9 +3174,8 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
                            code[max(0, m.start() - 16):m.end() + 20].strip()))
 
         # v3.27: COLON-TRAPPED-IN-ISLAND — see EN_TRAILING_COLON_PAT above.
-        # Hebrew must FOLLOW on the line (that is what puts the island in RTL
-        # flow); a '&' between island and Hebrew means the Hebrew is in the
-        # next table cell — a separate bidi context — and stays silent.
+        # Look for a Hebrew continuation in the same cell/paragraph or an
+        # explicit Hebrew exercise label introducing a literal identifier.
         # Inside \text{..} the OPPOSITE recipe applies (MATH-TEXT-EN-COLON:
         # math context is LTR, the colon belongs INSIDE the island) — those
         # spans are excluded so the correct math form is never flagged.
@@ -3177,13 +3193,7 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
                 continue
             if any(s <= m.start() < e for s, e in _text_spans + _title_spans):
                 continue
-            after = code[m.end():m.end() + 40]
-            heb = HEB_CHAR2.search(after)
-            # v3.33: a mid-line \par between the island and the Hebrew is a
-            # paragraph boundary — the Hebrew starts a NEW output line
-            # (render-proven), same class as the & cell boundary.
-            if (heb and '&' not in after[:heb.start()]
-                    and r'\par' not in after[:heb.start()]):
+            if any(_trapped_punctuation_contexts(code, m)):
                 issues.append((n, 'COLON-TRAPPED-IN-ISLAND',
                                code[max(0, m.start() - 12):m.end() + 16].strip()))
 
@@ -3638,26 +3648,18 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language=No
                 continue
             out.append((idxs[la] + 1, 'ISLAND-BEFORE-OP-MATH',
                         joined[max(0, m.start() - 16):m.end() + 20].strip()))
-        # (c) COLON-TRAPPED-IN-ISLAND with the Hebrew continuation on the next
-        # line. Same guards as the per-line pass, plus a row-boundary guard:
-        # '&' or '\\' between the island and the Hebrew = a separate bidi
-        # context (table cell / new row), stays silent.
+        # (c) The exercise label, island or Hebrew continuation can span lines.
         for m in EN_TRAILING_COLON_PAT.finditer(joined):
             if not _rtl_at(m.start()) or mask[m.start()] or wdepth[m.start()] > 0:
                 continue
             if any(s <= m.start() < e for s, e in text_spans):
                 continue
-            after = joined[m.end():m.end() + 40]
-            heb = HEB_CHAR2.search(after)
-            if not heb:
+            contexts = list(_trapped_punctuation_contexts(joined, m))
+            if not contexts or any(line_of(a) == line_of(b - 1) for a, b in contexts):
+                # Either the label before the ID or the Hebrew after the island
+                # can be enough for the per-line pass to report this occurrence.
                 continue
-            la, lb = span_lines(m.start(), m.end() + heb.start() + 1)
-            if la == lb:
-                continue                          # same-line: per-line pass owns it
-            between = after[:heb.start()]
-            if '&' in between or '\\\\' in between or r'\par' in between:
-                continue
-            out.append((idxs[la] + 1, 'COLON-TRAPPED-IN-ISLAND',
+            out.append((idxs[line_of(m.start())] + 1, 'COLON-TRAPPED-IN-ISLAND',
                         joined[max(0, m.start() - 12):m.end() + 16].strip()))
         # (e) v3.42.0: BREAKABLE-VALUE-ISLAND across a line break — an island
         # whose brace group is split over source lines is the SAME rendered
@@ -4242,6 +4244,7 @@ def main(argv, *, resolve_includes=True):
         print("  COLON-TRAPPED-IN-ISLAND -> \\en{Offset:} in PROSE before Hebrew: the")
         print("                        island-final colon is the island's RIGHT edge, so")
         print("                        it renders \":Offset\". Move it OUT: \\en{Offset}:.")
+        print(r"                        For a Hebrew exercise heading use תרגיל \mbox{\en{\mbox{07-1}}:}.")
         print("                        If MATH follows instead of Hebrew, MERGE per #9:")
         print("                        \\en{1a: $I_D$}. (In math \\text{} the recipe is")
         print("                        the OPPOSITE — see MATH-TEXT-EN-COLON above.)")

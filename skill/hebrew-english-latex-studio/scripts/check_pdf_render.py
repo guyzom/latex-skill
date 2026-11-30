@@ -122,7 +122,11 @@ Checks (all empirically validated against deliberately-broken fixtures):
       DEST-PAIRED-BY-PROXIMITY) instead of quietly taking the nearest caption
       below it — 433 of 433 fleet dests pair by number since v3.82.
 
-Exit status: 1 if any R1-strong/R2/reverse-folio/R4/R6 hit; 0 otherwise.
+  Keyed study headings. A native exercise or solution label followed physically
+      in its reading direction by a colon and then the ID places the colon on
+      the wrong side. Inspect the first line at the named heading target.
+
+Exit status: 1 if a hard check fails, 0 when the PDF passes.
 This is a REQUIRED gate after build.sh, but it still does not see content
 correctness or layout aesthetics — the visual audit of rendered pages and
 the source cross-check (SKILL.md step 4) remain mandatory.
@@ -520,6 +524,10 @@ EN_CAP_WORD = {"Table": "tbl", "Figure": "fig"}
 EN_CAP_LABEL = re.compile(r"^(Table|Figure)([A-Za-z]?\.?\d+(?:\.\d+)*)\.?$")
 NUMPAT = re.compile(r"^[A-Za-z]?\.?\d+(?:\.\d+)*$")
 DESTPAT = re.compile(r"^(tbl|fig)\.")
+STUDY_ROLES = {
+    'hllstudyexercise': ('Exercise', 'תרגיל'),
+    'hllstudysolution': ('Solutiontoexercise', 'פתרוןלתרגיל'),
+}
 FRAME_TOL = 0.5                 # pt, PDF coordinate slack
 # 30pt: 17pt above the deterministic failure value (12.9pt), 4pt below the
 # theoretical minimum for a healthy site (34pt), and 61.8pt below the smallest
@@ -639,6 +647,24 @@ def frames(page, tol=2.0):
     return out
 
 
+def _physical_line_fragments(glyphs):
+    """Join directional spans on the same baseline, keeping distant columns separate."""
+    baselines = []
+    for y, c, rect in sorted(glyphs, key=lambda item: item[0]):
+        if not baselines or abs(y - baselines[-1][0]) > 1.0:
+            baselines.append((y, []))
+        baselines[-1][1].append((c, rect))
+    for y, row in baselines:
+        fragment = []
+        for char in sorted(row, key=lambda item: item[1].x0):
+            if fragment and char[1].x0-fragment[-1][1].x1 > max(16, 2*char[1].height):
+                yield y, fragment
+                fragment = []
+            fragment.append(char)
+        if fragment:
+            yield y, fragment
+
+
 def _normal_caption_sites(page, caption_color):
     """Declared regular caption labels, with an explicit leading colon label.
 
@@ -648,10 +674,6 @@ def _normal_caption_sites(page, caption_color):
     Destination ownership is exact and unique in ``dest_landing``; there is no
     proximity fallback for this contract. This does not infer prose semantics.
     """
-    # A directional island may be exported as a separate PDF line object
-    # even on the SAME physical baseline (e.g. Hebrew label + LTR number).
-    # Reassemble adjacent fragments geometrically, keeping distant columns
-    # separate. Do not make ownership depend on renderer span segmentation.
     glyphs = []
     for block in page.get_text("rawdict").get("blocks", []):
         for line in block.get("lines", []):
@@ -661,33 +683,15 @@ def _normal_caption_sites(page, caption_color):
                     continue
                 glyphs.extend((ch["origin"][1], ch["c"], fitz.Rect(ch["bbox"]))
                               for ch in span.get("chars", []))
-    baselines = []
-    for y, c, rect in sorted(glyphs, key=lambda item: item[0]):
-        if not baselines or abs(y - baselines[-1][0]) > 1.0:
-            baselines.append((y, []))
-        baselines[-1][1].append((c, rect))
-    fragments = []
-    for _, row in baselines:
-        fragment = []
-        for char in sorted(row, key=lambda item: item[1].x0):
-            if fragment and char[1].x0-fragment[-1][1].x1 > max(16, 2*char[1].height):
-                fragments.append(fragment)
-                fragment = []
-            fragment.append(char)
-        if fragment:
-            fragments.append(fragment)
     out = []
-    for chars in fragments:
-        if not chars:
-            continue
-        ltr = sorted(chars, key=lambda item: item[1].x0)
+    for _, ltr in _physical_line_fragments(glyphs):
         text = "".join(c for c, _ in ltr)
         match = re.match(r"^\s*(Table|Figure)\s+([A-Za-z]?\.?\d+(?:\.\d+)*)\s*:(?=\s|$)", text)
         if match:
             selected = ltr[:match.end()]
             kind, number = EN_CAP_WORD[match[1]], _norm_num(match[2])
         else:
-            rtl = sorted(chars, key=lambda item: -item[1].x0)
+            rtl = sorted(ltr, key=lambda item: -item[1].x0)
             text = "".join(c for c, _ in rtl)
             # LuaTeX's native Hebrew label commonly omits both space
             # characters from ToUnicode. The real label's mbox/enspace
@@ -794,15 +798,19 @@ def caption_sites(page, caption_color=CAP_COLOR, caption_label_weight='normal'):
     return out
 
 
-def caption_dests(doc):
-    """{name: (page_index, x, y_topdown)} for every tbl./fig. destination."""
-    out = {}
+def _render_destinations(doc):
+    """Return caption and study destinations in unrotated physical text coordinates."""
+    captions, study = {}, {}
     try:
         names = doc.resolve_names()
     except Exception:
-        return out
+        return captions, study
     for name, info in names.items():
-        if not DESTPAT.match(name):
+        if DESTPAT.match(name):
+            targets = captions
+        elif name.startswith(('hllstudyexercise.', 'hllstudysolution.')):
+            targets = study
+        else:
             continue
         pno, to = info.get("page"), info.get("to")
         if pno is None or to is None or not (0 <= pno < doc.page_count):
@@ -816,18 +824,62 @@ def caption_dests(doc):
         left = max(media.x0, crop.x0)
         top = media.y1 - max(0, crop.y0)
         scale = user_unit(page)
-        out[name] = (pno, (to[0] - left) * scale, (top - to[1]) * scale)
-    return out
+        targets[name] = (pno, (to[0] - left) * scale, (top - to[1]) * scale)
+    return captions, study
 
 
-def dest_landing(doc, hard, soft, caption_color=CAP_COLOR, caption_label_weight='normal'):
+def caption_dests(doc):
+    """{name: (page_index, x, y_topdown)} for every tbl./fig. destination."""
+    return _render_destinations(doc)[0]
+
+
+def _study_heading_findings(doc, destinations):
+    """Detect a separator between a native role and its ID at a keyed heading."""
+    by_page = {}
+    for name, (pno, x, y) in destinations.items():
+        by_page.setdefault(pno, []).append((name, x, y))
+    for pno, targets in by_page.items():
+        glyphs = []
+        for block in doc[pno].get_text('rawdict')['blocks']:
+            for line in block.get('lines', []):
+                if abs(line['dir'][1]) > 0.01:
+                    continue
+                for span in line['spans']:
+                    if span.get('alpha', 255) == 0 or (span.get('char_flags', 24) & 24) == 0:
+                        continue  # Only filled or stroked glyphs form a visible heading.
+                    glyphs.extend((ch['origin'][1], ch['c'], fitz.Rect(ch['bbox']))
+                                  for ch in span['chars'] if ch['c'].strip())
+        rows = list(_physical_line_fragments(glyphs))
+        for name, x, y in targets:
+            english, hebrew = STUDY_ROLES[name.partition('.')[0]]
+            # The component raises the target by a local baseline at the
+            # leading edge. Only inspect its first nearby line. Other columns,
+            # wrapped titles and later links can repeat the same role and ID.
+            for baseline, row in rows:
+                left, right = row[0][1], row[-1][1]
+                height = max(left.height, right.height)
+                if not (0 < baseline - y <= 2 * height
+                        and left.x0 - 0.5 * height <= x <= right.x1 + 0.5 * height):
+                    continue
+                physical = ''.join(c for c, _ in row)
+                directions = ((english, physical, left.x0), (hebrew, physical[::-1], right.x1))
+                for label, reading, edge in directions:
+                    if abs(x - edge) <= 0.5 * height and re.match(label + r':[A-Za-z0-9]', reading):
+                        yield (pno + 1, 'STUDY-HEADING-COLON',
+                               f"'{name}' prints the colon between the role and ID. "
+                               "Place it on the title side of the ID.")
+                break
+
+
+def dest_landing(doc, hard, soft, caption_color=CAP_COLOR, caption_label_weight='normal', *, dests=None):
     """R6 — append every destination-landing finding to hard/soft.
 
     Doc-level (one resolve_names) plus a per-page pass that touches ONLY the
     pages hosting a caption dest, so the cost is ~0.4s on the fleet's largest
     198-page collection.
     """
-    dests = caption_dests(doc)
+    if dests is None:
+        dests = caption_dests(doc)
     caps_cache, frame_cache = {}, {}
     for name in sorted(dests):
         kind = name.split(".", 1)[0]
@@ -1355,11 +1407,13 @@ def check(pdf_path, source_paths=None, max_cross_page=None, *,
 
     # --- R6: destination landing (post-loop; see dest_landing()).
     try:
+        captions, study = _render_destinations(doc)
+        hard.extend(_study_heading_findings(doc, study))
         ndest = dest_landing(doc, hard, soft, caption_color=caption_color,
-                            caption_label_weight=caption_label_weight)
+                            caption_label_weight=caption_label_weight, dests=captions)
     except ValueError as exc:
         doc.close()
-        print(f"ERROR: cannot measure caption destination in {pdf_path} ({exc}).")
+        print(f"ERROR: cannot measure a PDF destination in {pdf_path} ({exc}).")
         return 2
     # BLD-38 budget. The cross-page population is reported per site above; a
     # sweep that knows the fleet's number can make it a HARD count assertion,

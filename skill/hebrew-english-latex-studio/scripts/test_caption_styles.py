@@ -127,4 +127,47 @@ class CaptionStyleTests(unittest.TestCase):
                 self.assertEqual(render.check('missing.pdf',caption_color=value),2)
 
 
+class StudyHeadingTests(unittest.TestCase):
+    def test_cli_reports_only_misordered_native_prefixes_at_study_anchors(self):
+        latin = fitz.Font('helv')
+        hebrew = fitz.Font(script=fitz.UCDN_SCRIPT_HEBREW)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'exercises.pdf'
+            for broken in (False, True):
+                with self.subTest(broken=broken), fitz.open() as doc:
+                    page = doc.new_page()
+                    page.insert_font(fontname='StudyHebrew', fontbuffer=hebrew.buffer)
+                    names = []
+
+                    def line(text, y, *, name=None, rtl=False):
+                        # Draw in physical x order, independently of the PDF's
+                        # Unicode extraction order, using regular-weight glyphs.
+                        x = 45
+                        for char in text:
+                            font, face = (hebrew, 'StudyHebrew') if 'א' <= char <= 'ת' else (latin, 'helv')
+                            page.insert_text((x, y), char, fontname=face, fontsize=12)
+                            x += font.text_length(char, fontsize=12)
+                        if name:
+                            target_x = x if rtl else 45
+                            names.append(f'({name})[{page.xref} 0 R /XYZ {target_x} {page.rect.height-y+15} null]')
+
+                    he_id = '07-1:' if broken else ':07-1'
+                    line('Title ' + he_id + ' ' + 'תרגיל'[::-1], 80, name='hllstudyexercise.he', rtl=True)
+                    en_id = ':2.1' if broken else '2.1:'
+                    line('Solution to exercise ' + en_id + ' Title', 140, name='hllstudysolution.en')
+                    line('Exercise:99 in ordinary text', 200, name='section.1')
+                    line('Custom:123 Title', 260, name='hllstudyexercise.custom')
+                    line('Exercise:99 on the next line', 270)
+                    doc.xref_set_key(doc.pdf_catalog(), 'Names', '<</Dests<</Names[' + ' '.join(names) + ']>>>>')
+                    path.write_bytes(doc.tobytes())
+                    result = subprocess.run([sys.executable, str(ROOT / 'check_pdf_render.py'), str(path)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, int(broken), result.stdout + result.stderr)
+                    findings = [line for line in result.stdout.splitlines() if '[STUDY-HEADING-COLON]' in line]
+                    self.assertEqual(len(findings), 2 if broken else 0, result.stdout)
+                    if broken:
+                        self.assertIn("'hllstudyexercise.he'", result.stdout)
+                        self.assertIn("'hllstudysolution.en'", result.stdout)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

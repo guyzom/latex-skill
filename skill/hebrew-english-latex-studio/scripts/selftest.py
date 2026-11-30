@@ -277,6 +277,42 @@ CASES = [
     ('trapped-colon-ok: no Hebrew after', 'node {\\en{Total:}}',                            'bidi', set()),
     ('trapped-colon-ok: cell boundary',  '\\en{Total:} & ערך בתא נפרד \\\\',                'bidi', set()),
     ('trapped-colon-ok: math text form', '$x \\quad \\text{\\en{rate:}} y$ מופיע בעברית.',  'bidi', set()),
+    # A Hebrew exercise or solution label establishes the reading direction
+    # even when the original title was authored in English.
+    ('study-colon: boxed automatic ID', r'תרגיל \en{\mbox{1.3:}} שאלה פתוחה',
+     'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon: Hebrew solution with English title',
+     r'פתרון לתרגיל \en{\mbox{07-1:}} \foreignlanguage{english}{File permissions}',
+     'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon: unboxed ID after nonbreaking space',
+     r'תרגיל~\en{2.1:} \foreignlanguage{english}{File permissions}',
+     'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon: label on preceding line',
+     'פתרון לתרגיל\n' r'\en{\mbox{2.1:}} \foreignlanguage{english}{File permissions}',
+     'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon: ID inside multiline island',
+     'תרגיל\n' r'\en{\mbox{' '\n' r'07-1:}} \foreignlanguage{english}{File permissions}',
+     'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon: Hebrew scope in English document',
+     r'\def\lakitlanguageprofile{english}' '\n' r'\begin{document}' '\n' r'\begin{hebrewprose}' '\n'
+     r'תרגיל \en{\mbox{07-1:}} \foreignlanguage{english}{File permissions}' '\n'
+     r'\end{hebrewprose}' '\n' r'\end{document}', 'bidi', {'COLON-TRAPPED-IN-ISLAND'}),
+    ('study-colon-ok: RTL separator outside LTR ID',
+     r'תרגיל \mbox{\en{\mbox{07-1}}:} \foreignlanguage{english}{File permissions}', 'bidi', set()),
+    ('study-colon-ok: English heading retains LTR colon before Hebrew title',
+     r'\begin{englishprose}' '\n' r'Exercise \en{\mbox{2.1:}} \foreignlanguage{hebrew}{כותרת}'
+     '\n' r'\end{englishprose}', 'bidi', set()),
+    ('study-colon-ok: active English despite preceding Hebrew label',
+     r'\begin{englishprose}' '\nתרגיל\n' r'\en{\mbox{07-1:}} English title'
+     '\n' r'\end{englishprose}', 'bidi', set()),
+    ('study-colon-ok: a ratio is not an exercise ID',
+     r'תרגיל \en{\mbox{07/1:}} \foreignlanguage{english}{File permissions}', 'bidi', set()),
+    ('study-colon-ok: colon belongs to code token',
+     r'תרגיל \code{07-1:} \foreignlanguage{english}{File permissions}', 'bidi', set()),
+    ('study-colon-ok: quoted TeX source',
+     r'\verb|תרגיל \en{\mbox{07-1:}} File permissions|', 'bidi', set()),
+    ('study-colon-ok: label belongs to preceding paragraph',
+     'תרגיל\n\n' r'\en{\mbox{1.3:}} \foreignlanguage{english}{File permissions}', 'bidi', set()),
     # ---- v3.29: the paragraph pass — cross-line forms of the adjacency rules -
     # (a source newline is a space in TeX; every positive here renders exactly
     # as broken as its same-line twin — proven on compiled pages, 26 instances
