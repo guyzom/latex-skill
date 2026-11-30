@@ -107,10 +107,16 @@
     \cs_gset:cpn {hllstudy@id@hllstudy#1.#2} {#3}
     \cs_gset:cpn {hllstudy@language@hllstudy#1.#2} {#4}
   }
+\cs_new_protected:Npn \__hllstudy_ref_title:nn #1#2
+  {
+    \mode_if_math:TF
+      {\text{\foreignlanguage{#1}{#2}}}
+      {\foreignlanguage{#1}{#2}}
+  }
 \cs_new:Npn \__hllstudy_display_fields:w #1#2#3#4#5#6\q_stop
   {
     {\exp_not:n {\text{\en{\mbox{#1}}}}} {\exp_not:n {#2}}
-    {\exp_not:N \foreignlanguage {\use:c {hllstudy@language@#4}} {\exp_not:n {#3}}}
+    {\exp_not:N \__hllstudy_ref_title:nn {\use:c {hllstudy@language@#4}} {\exp_not:n {#3}}}
     {\exp_not:n {#4}} {\exp_not:n {#5}} \exp_not:n {#6}
   }
 \tl_new:N \l__hllstudy_ref_target_tl

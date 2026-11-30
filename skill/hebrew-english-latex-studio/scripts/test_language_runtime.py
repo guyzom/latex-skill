@@ -1876,6 +1876,7 @@ See \autoref{ch:en} and \autoref{app:en}.
 ראו \hyperref[study:exercise:first]{\en{Other}}.\par
 ראו \pageref{study:exercise:first}.\par
 ראו \(n=\ref{study:exercise:first}\).\par
+ראו \(n=\nameref{study:exercise:first}\).\par
 \begin{englishprose}
 See \autoref{study:exercise:first}.\par
 See \nameref{study:exercise:second}.\par
@@ -1909,6 +1910,7 @@ Answer the question.\end{studyexercise}
                 ('hllstudyexercise.first', 'Other', None),
                 ('hllstudyexercise.first', '2', None),
                 ('hllstudyexercise.first', '2-A.14', '2-A.14'),
+                ('hllstudyexercise.first', 'Whynow?', None),
                 ('hllstudyexercise.first', 'Exercise2-A.14', '2-A.14'),
                 ('hllstudyexercise.second', 'למהעכשיו?'[::-1], None),
             ]
