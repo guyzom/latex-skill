@@ -47,6 +47,39 @@ class SourceGraphTests(unittest.TestCase):
         self.assertIn(("tex", actual), deps)
         self.assertNotIn(("tex", self.root / "sub/b.tex"), deps)
 
+    def test_quotes_group_filename_segments_and_are_absent_from_the_path(self):
+        included = self.write("book parts/chapter one.tex", "expected")
+        for command in (
+            r'\input{"book parts/chapter one"}',
+            r'\input "book parts/chapter one"',
+            r'\input"book parts/chapter one"',
+            r'\input "book parts/chapter one"\relax',
+            r'\input "book parts/chapter one"\end{document}',
+            r'\input{"book parts"/"chapter one".tex}',
+            r'\include{"book parts/chapter one"}',
+            r'\subfile{"book parts/chapter one"}',
+            r'\import{"book parts/"}{"chapter one"}',
+        ):
+            with self.subTest(command=command):
+                main = self.write("main.tex", command)
+                deps, errors = self.resolved(main)
+                self.assertEqual(errors, [])
+                self.assertEqual(deps, {("tex", main), ("tex", included)})
+
+    def test_quoted_paths_preserve_project_boundary_and_literal_checks(self):
+        for command, error in (
+            (r'\input{"../outside file"}', "escapes project root"),
+            (r'\input "\jobname suffix"', "dynamic path"),
+            (r'\input "chapter one"\jobname', "dynamic path"),
+            (r'\input{"chapter one}', "unbalanced filename quotes"),
+        ):
+            with self.subTest(command=command):
+                main = self.write("main.tex", command)
+                deps, errors = self.resolved(main)
+                self.assertEqual(deps, {("tex", main)})
+                self.assertEqual(len(errors), 1)
+                self.assertIn(error, errors[0])
+
     def test_import_family_uses_including_directory(self):
         main = self.write("main.tex", r"\import{sub/}{a}")
         nested = self.write("sub/a.tex", r"\subimport{deep/}{b}")

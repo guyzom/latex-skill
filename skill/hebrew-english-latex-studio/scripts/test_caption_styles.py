@@ -18,14 +18,14 @@ from build_contract import parse_rgb_hex
 ROOT = Path(__file__).resolve().parent
 
 
-def document(label='Table 1.1.', *, color=0x555555, font='hebo', destination='tbl.1.1', y=100):
+def document(label='Table 1.1.', *, color=0x555555, font='hebo', destination='tbl.1.1', x=0, y=100):
     doc = fitz.open()
     page = doc.new_page(width=595.276, height=841.89)
     rgb = tuple(((color >> shift) & 255) / 255 for shift in (16,8,0))
     page.insert_text((180,200), label, fontname=font, fontsize=12, color=rgb)
     if destination:
         doc.xref_set_key(doc.pdf_catalog(), 'Names',
-            f'<</Dests<</Names[({destination})[{page.xref} 0 R /XYZ 0 {page.rect.height-y} null]]>>>>')
+            f'<</Dests<</Names[({destination})[{page.xref} 0 R /XYZ {x} {page.rect.height-y} null]]>>>>')
     return doc
 
 
@@ -66,6 +66,31 @@ class CaptionStyleTests(unittest.TestCase):
             self.assertEqual([x[1] for x in hard],['DEST-AT-CAPTION'])
             self.assertEqual(soft,[])
 
+    def test_caption_destinations_use_the_same_physical_points_as_the_text(self):
+        # Both the text baseline and the named destination start at (180, 200).
+        # Changing the PDF page dictionary must move them together.
+        for unit in (1, 2):
+            for rotation in (0, 90, 180, 270):
+                for crop in (None, '[70 55 510 790]', '[-10 55 510 920]'):
+                    with self.subTest(unit=unit, rotation=rotation, crop=crop):
+                        with document(x=180, y=200) as source:
+                            page = source[0]
+                            source.xref_set_key(page.xref, 'MediaBox', '[20 30 620 880]')
+                            if crop:
+                                source.xref_set_key(page.xref, 'CropBox', crop)
+                            source.xref_set_key(page.xref, 'UserUnit', str(unit))
+                            page.set_rotation(rotation)
+                            pdf = source.tobytes()
+                        with fitz.open(stream=pdf, filetype='pdf') as doc:
+                            span = doc[0].get_text('dict')['blocks'][0]['lines'][0]['spans'][0]
+                            _, x, y = render.caption_dests(doc)['tbl.1.1']
+                            self.assertAlmostEqual(x, span['origin'][0], places=3)
+                            self.assertAlmostEqual(y, span['origin'][1], places=3)
+                            hard, soft = [], []
+                            render.dest_landing(doc, hard, soft, 0x555555, 'bold')
+                            self.assertEqual([item[1] for item in hard], ['DEST-AT-CAPTION'])
+                            self.assertEqual(soft, [])
+
     def test_custom_caption_destination_is_measured(self):
         with document(color=0x536570) as doc:
             hard,soft=[],[]
@@ -100,6 +125,49 @@ class CaptionStyleTests(unittest.TestCase):
         for value in ('555555',-1,0x1000000):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(render.check('missing.pdf',caption_color=value),2)
+
+
+class StudyHeadingTests(unittest.TestCase):
+    def test_cli_reports_only_misordered_native_prefixes_at_study_anchors(self):
+        latin = fitz.Font('helv')
+        hebrew = fitz.Font(script=fitz.UCDN_SCRIPT_HEBREW)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'exercises.pdf'
+            for broken in (False, True):
+                with self.subTest(broken=broken), fitz.open() as doc:
+                    page = doc.new_page()
+                    page.insert_font(fontname='StudyHebrew', fontbuffer=hebrew.buffer)
+                    names = []
+
+                    def line(text, y, *, name=None, rtl=False):
+                        # Draw in physical x order, independently of the PDF's
+                        # Unicode extraction order, using regular-weight glyphs.
+                        x = 45
+                        for char in text:
+                            font, face = (hebrew, 'StudyHebrew') if 'א' <= char <= 'ת' else (latin, 'helv')
+                            page.insert_text((x, y), char, fontname=face, fontsize=12)
+                            x += font.text_length(char, fontsize=12)
+                        if name:
+                            target_x = x if rtl else 45
+                            names.append(f'({name})[{page.xref} 0 R /XYZ {target_x} {page.rect.height-y+15} null]')
+
+                    he_id = '07-1:' if broken else ':07-1'
+                    line('Title ' + he_id + ' ' + 'תרגיל'[::-1], 80, name='hllstudyexercise.he', rtl=True)
+                    en_id = ':2.1' if broken else '2.1:'
+                    line('Solution to exercise ' + en_id + ' Title', 140, name='hllstudysolution.en')
+                    line('Exercise:99 in ordinary text', 200, name='section.1')
+                    line('Custom:123 Title', 260, name='hllstudyexercise.custom')
+                    line('Exercise:99 on the next line', 270)
+                    doc.xref_set_key(doc.pdf_catalog(), 'Names', '<</Dests<</Names[' + ' '.join(names) + ']>>>>')
+                    path.write_bytes(doc.tobytes())
+                    result = subprocess.run([sys.executable, str(ROOT / 'check_pdf_render.py'), str(path)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, int(broken), result.stdout + result.stderr)
+                    findings = [line for line in result.stdout.splitlines() if '[STUDY-HEADING-COLON]' in line]
+                    self.assertEqual(len(findings), 2 if broken else 0, result.stdout)
+                    if broken:
+                        self.assertIn("'hllstudyexercise.he'", result.stdout)
+                        self.assertIn("'hllstudysolution.en'", result.stdout)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

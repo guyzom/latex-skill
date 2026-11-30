@@ -47,7 +47,12 @@ IMPORT = re.compile(
     r"includefrom|subincludefrom)\s*"
     r"\{(?P<directory>[^{}]+)\}\s*\{(?P<path>[^{}]+)\}"
 )
-BARE_INPUT = re.compile(r"\\input\s+(?P<path>[^\s%{}]+)")
+# Spaces inside quotes belong to the filename. A following \relax or \end
+# terminates a literal operand; other control sequences can expand into it.
+BARE_INPUT = re.compile(
+    r'\\input(?:\s+|(?="))(?P<path>(?:[^\s%{}"]|"[^"\n{}]*"?)+?)'
+    r'(?=\s|[%{}]|\\(?:relax|end)(?![A-Za-z])|$)'
+)
 DYNAMIC = re.compile(r"[\\#$]")
 # With the ordinary TeX catcodes, a control word consumes all following letters;
 # a control symbol consumes exactly the next character. A pair of backslashes
@@ -153,11 +158,20 @@ def strip_comments_and_literals(text: str) -> str:
     return mask_source(normalized, envs=LITERAL_ENVS)
 
 
-def literal_path(raw: str, base: Path, suffix: str | None, project_root: Path,
-                 *, force_suffix: bool = False) -> Path:
+def literal_filename(raw: str) -> str:
     value = raw.strip()
+    if value.count('"') % 2:
+        raise ValueError(f"unbalanced filename quotes in {value!r}")
+    value = value.replace('"', '')
     if not value or DYNAMIC.search(value):
         raise ValueError(f"dynamic path {value!r}")
+    return value
+
+
+def literal_path(raw: str, base: Path, suffix: str | None, project_root: Path,
+                 *, force_suffix: bool = False, keep_spelling: bool = False,
+                 include_dirs: set[Path] | None = None) -> Path:
+    value = literal_filename(raw)
     path = Path(value)
     if not path.is_absolute():
         path = base / path
@@ -167,18 +181,24 @@ def literal_path(raw: str, base: Path, suffix: str | None, project_root: Path,
     elif suffix and not force_suffix and path.suffix not in TEX_INPUT_SUFFIXES:
         candidates = [Path(str(path) + suffix), path]
     first = None
-    for candidate in candidates:
-        candidate = candidate.resolve()
+    for spelling in candidates:
+        candidate = spelling.resolve()
         try:
             candidate.relative_to(project_root)
         except ValueError as exc:
             raise ValueError(
                 f"dependency escapes project root {project_root}: {candidate}"
             ) from exc
+        result = spelling if keep_spelling else candidate
         if first is None:
-            first = candidate
+            first = result
         if candidate.is_file():
-            return candidate
+            # Under \import{parts/}, \include{deep/a} writes parts/deep/a.aux
+            # when parts/deep/a.tex wins, but deep/a.aux on a CWD fallback.
+            # A directory symlink also retains its spelling in that output name.
+            if include_dirs is not None:
+                include_dirs.add(spelling.parent)
+            return result
     return first
 
 
@@ -188,13 +208,13 @@ def searched_path(
     project_root: Path,
     suffix: str | None,
     *,
-    force_suffix: bool = False,
+    force_suffix: bool = False, include_dirs: set[Path] | None = None,
 ) -> Path:
     """Mirror import.sty's ordered active input path."""
     first = None
     for base in import_paths:
         candidate = literal_path(raw, base, suffix, project_root,
-                                 force_suffix=force_suffix)
+                                 force_suffix=force_suffix, include_dirs=include_dirs)
         if first is None:
             first = candidate
         if candidate.is_file():
@@ -211,7 +231,7 @@ def _with_import_directory(directory: Path, import_paths: tuple[Path, ...]) -> t
 
 def _dependency_occurrences(
     source: Path, project_root: Path, import_paths: tuple[Path, ...],
-    command_start: int | None = None,
+    command_start: int | None = None, *, include_dirs: set[Path] | None = None,
 ) -> list[DependencyOccurrence]:
     text = strip_comments_and_literals(source.read_text(encoding="utf-8"))
     found: list[DependencyOccurrence] = []
@@ -234,11 +254,13 @@ def _dependency_occurrences(
         command = match.group("cmd")
         directory_base = import_paths[0] if command.startswith("sub") else import_paths[-1]
         directory = literal_path(
-            match.group("directory"), directory_base, None, project_root
+            match.group("directory"), directory_base, None, project_root,
+            keep_spelling=include_dirs is not None,
         )
         target = literal_path(
             match.group("path"), directory, ".tex", project_root,
             force_suffix="include" in command,
+            include_dirs=include_dirs if "include" in command else None,
         )
         child_paths = _with_import_directory(directory, import_paths)
         found.append(DependencyOccurrence(
@@ -263,27 +285,27 @@ def _dependency_occurrences(
             continue
         command = match.group("cmd")
         if command in {"subfile", "subfileinclude"}:
-            value = match.group("path").strip()
+            value = literal_filename(match.group("path"))
             requested = Path(value)
             if not requested.name or value.endswith("/"):
                 raise ValueError(f"subfile path has no filename: {value!r}")
             # subfiles.sty splits the argument and delegates to subimport (or
             # subincludefrom). The directory belongs to that literal argument,
             # not the real target's parent when the target is a symlink.
-            directory = literal_path(str(requested.parent), import_paths[0], None, project_root)
+            directory = literal_path(str(requested.parent), import_paths[0], None, project_root,
+                                     keep_spelling=include_dirs is not None)
             target = literal_path(requested.name, directory, ".tex", project_root,
-                                  force_suffix=command == "subfileinclude")
+                                  force_suffix=command == "subfileinclude",
+                                  include_dirs=include_dirs if command == "subfileinclude" else None)
             found.append(DependencyOccurrence(
                 Dependency(target, "tex", _with_import_directory(directory, import_paths)),
                 *match.span(),
             ))
             continue
-        found.append(
-            DependencyOccurrence(Dependency(searched_path(
-                match.group("path"), import_paths, project_root, ".tex",
-                force_suffix=match.group("cmd") == "include",
-            ), "tex", import_paths), *match.span())
-        )
+        target = searched_path(match.group("path"), import_paths, project_root, ".tex",
+                               force_suffix=command == "include",
+                               include_dirs=include_dirs if command == "include" else None)
+        found.append(DependencyOccurrence(Dependency(target, "tex", import_paths), *match.span()))
 
     for match in command_matches(BARE_INPUT, text):
         if command_start is not None and match.start() != command_start:
@@ -326,9 +348,9 @@ def dependencies(
 
 
 def resolve(
-    root: Path, project_root: Path
+    root: Path, project_root: Path, *, include_dirs: set[Path] | None = None,
 ) -> tuple[list[Dependency], list[str]]:
-    queue: deque[Dependency] = deque([
+    queue: deque[tuple[Dependency, frozenset[Dependency]]] = deque([
         # v4.0.1: the root document's relative \input resolves against ITS OWN
         # DIRECTORY, which is what TeX does (cwd = the source dir), not against
         # project_root. The two coincide whenever project_root is the default, so
@@ -339,14 +361,14 @@ def resolve(
         # exists. The trust boundary is not a TeX search directory. Keep the
         # compilation directory last in every imported search path so top-level
         # imports always remain relative to it, even inside a nested import.
-        Dependency(root.resolve(), "tex", (root.parent,))
+        (Dependency(root.resolve(), "tex", (root.parent,)), frozenset())
     ])
     seen: set[Dependency] = set()
     ordered: list[Dependency] = []
     errors: list[str] = []
 
     while queue:
-        dep = queue.popleft()
+        dep, ancestors = queue.popleft()
         if dep in seen:
             continue
         seen.add(dep)
@@ -357,7 +379,17 @@ def resolve(
         if dep.kind != "tex":
             continue
         try:
-            queue.extend(dependencies(dep.path, project_root, dep.import_paths))
+            if include_dirs is not None:
+                # A cyclic subimport can keep spelling the same directory through
+                # new symlink prefixes. Still visit sibling aliases independently.
+                context = Dependency(dep.path, dep.kind, tuple(dict.fromkeys(
+                    directory.resolve() for directory in dep.import_paths)))
+                if context in ancestors:
+                    continue
+                ancestors = ancestors | {context}
+            for occurrence in _dependency_occurrences(
+                    dep.path, project_root, dep.import_paths, include_dirs=include_dirs):
+                queue.append((occurrence.dependency, ancestors))
         except UnicodeDecodeError as exc:
             errors.append(f"not UTF-8: {dep.path}: {exc}")
         except (OSError, ValueError) as exc:
@@ -368,6 +400,8 @@ def resolve(
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
+    parser.add_argument("--prepare-include-dirs", type=Path, metavar="BUILD_DIR",
+                        help="create relative include auxiliary directories inside BUILD_DIR")
     parser.add_argument(
         "--project-root",
         type=Path,
@@ -397,7 +431,22 @@ def main(argv: list[str]) -> int:
         )
         return 2
 
-    files, errors = resolve(root, project_root)
+    include_dirs = set() if args.prepare_include_dirs is not None else None
+    files, errors = resolve(root, project_root, include_dirs=include_dirs)
+    if not errors and include_dirs is not None:
+        try:
+            output = args.prepare_include_dirs.resolve(strict=True)
+            for directory in include_dirs:
+                if directory.is_relative_to(root.parent):
+                    relative = directory.relative_to(root.parent)
+                    if ".." in relative.parts:
+                        continue
+                    target = output / relative
+                    if not target.resolve().is_relative_to(output):
+                        raise ValueError(f"include auxiliary directory escapes build directory: {target}")
+                    target.mkdir(parents=True, exist_ok=True)
+        except (OSError, ValueError) as exc:
+            errors.append(f"cannot prepare include auxiliary directories: {exc}")
     printed: set[Path] = set()
     for dep in files:
         if args.mode == "all" or dep.kind == args.mode:
