@@ -19,6 +19,13 @@ def default_install_dir() -> Path:
     return base / 'fonts' / 'hebrew-lualatex-pdf'
 
 
+def install_destination(destination: Path | None) -> Path:
+    """Prefer the caller's destination, then the font override, then the user default."""
+    if destination is None:
+        destination = Path(os.environ.get('HEBREW_LATEX_FONT_DIR') or default_install_dir())
+    return destination.expanduser().absolute()
+
+
 def font_dir() -> Path:
     """Explicit override wins, including an invalid override (fail closed later)."""
     override = os.environ.get('HEBREW_LATEX_FONT_DIR')

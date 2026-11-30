@@ -18,7 +18,7 @@ import urllib.request
 import zipfile
 sys.dont_write_bytecode = True
 from install_fonts import pins, install
-from font_paths import default_install_dir
+from font_paths import install_destination
 
 FRANK = 'https://raw.githubusercontent.com/fontef/frankruhllibre/2372d1998e51dc011f86554c0d23f1ccf44afddf/fonts/ttf/'
 HEEBO = 'https://raw.githubusercontent.com/OdedEzer/heebo/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf/'
@@ -59,14 +59,15 @@ def stage(stage_dir: Path, fetcher=fetch) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--destination', type=Path, default=default_install_dir())
+    parser.add_argument('--destination', type=Path)
     args = parser.parse_args()
     try:
+        target = install_destination(args.destination)
         with tempfile.TemporaryDirectory(prefix='latex-studio-font-download-') as td:
             source = Path(td)
             stage(source)
-            install(args.destination.expanduser().absolute(), source, None)
-        print(f'✓ downloaded, verified and installed fonts: {args.destination}')
+            install(target, source, None)
+        print(f'✓ downloaded, verified and installed fonts: {target}')
         return 0
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
         print(f'✗ font download or installation failed: {exc}', file=sys.stderr)

@@ -4,6 +4,7 @@
 """Offline controls for opt-in font acquisition; never require network in QA."""
 from __future__ import annotations
 import io
+import os
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import subprocess
@@ -60,6 +61,32 @@ class DownloadTests(unittest.TestCase):
         with patch.object(downloader,'pins',return_value=self.pins):
             with self.assertRaises(zipfile.BadZipFile):
                 downloader.stage(self.stage,lambda u:b'not a zip' if u==downloader.DEJAVU else self.fetcher(u))
+
+    def test_download_destination_precedence(self):
+        explicit = self.stage / 'explicit'
+        override = self.stage / 'override'
+        xdg_data = self.stage / 'xdg'
+        default = xdg_data / 'fonts' / 'hebrew-lualatex-pdf'
+        cases = [
+            (['--destination', str(explicit)], str(override), explicit),
+            ([], str(override), override),
+            ([], '', default),
+            ([], None, default),
+        ]
+        for arguments, font_dir, expected in cases:
+            environment = {'XDG_DATA_HOME': str(xdg_data)}
+            if font_dir is not None:
+                environment['HEBREW_LATEX_FONT_DIR'] = font_dir
+            with (
+                self.subTest(arguments=arguments, font_dir=font_dir),
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(sys, 'argv', ['download_fonts.py', *arguments]),
+                patch.object(downloader, 'stage'),
+                patch.object(downloader, 'install') as install,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(downloader.main(), 0)
+                self.assertEqual(install.call_args.args[0], expected)
 
     def test_timed_out_install_reports_failure_without_rollback_claim(self):
         destination = self.stage / 'installed'

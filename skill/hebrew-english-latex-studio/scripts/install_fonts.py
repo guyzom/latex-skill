@@ -9,7 +9,6 @@ All inputs are staged and verified against THIS release before any publication.
 from __future__ import annotations
 import argparse
 import hashlib
-import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -19,7 +18,7 @@ import zipfile
 
 sys.dont_write_bytecode = True
 from atomic_replace import atomic_replace
-from font_paths import MANIFEST_DIR, default_install_dir, font_dir
+from font_paths import MANIFEST_DIR, font_dir, install_destination
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_FACE_BYTES = 8 * 1024 * 1024
@@ -120,15 +119,13 @@ def main() -> int:
     group.add_argument('--from-directory', type=Path)
     group.add_argument('--from-skill', type=Path)
     a = p.parse_args()
-    # Match the build resolver: an empty override selects the default path,
-    # while any nonempty explicit path remains authoritative.
-    target = a.destination or Path(os.environ.get('HEBREW_LATEX_FONT_DIR') or default_install_dir())
     try:
-        install(target.expanduser().absolute(), a.from_directory, a.from_skill)
+        target = install_destination(a.destination)
+        install(target, a.from_directory, a.from_skill)
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired) as exc:
         print(f'✗ font installation failed: {exc}', file=sys.stderr)
         return 2
-    print(f'✓ verified font installation: {target.expanduser().absolute()}')
+    print(f'✓ verified font installation: {target}')
     print('Use HEBREW_LATEX_FONT_DIR when choosing a non-default destination.')
     return 0
 
