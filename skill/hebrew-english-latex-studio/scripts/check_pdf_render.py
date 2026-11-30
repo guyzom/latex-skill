@@ -156,6 +156,7 @@ except ImportError:
 
 try:
     from pdf_folios import FolioError, declared_labels, labelled_folios, footer_candidates
+    from pdf_geometry import user_unit
     from build_contract import FOLIO_LAYOUTS, FOLIO_BANDS, CAPTION_LABEL_WEIGHTS, parse_rgb_hex
 except ImportError as exc:
     print(f"check_pdf_render: required folio helper unavailable ({exc})", file=sys.stderr)
@@ -807,12 +808,15 @@ def caption_dests(doc):
         if pno is None or to is None or not (0 <= pno < doc.page_count):
             continue
         page = doc[pno]
-        # dest coordinates are PDF user space (y up, unrotated); the text and
-        # drawing APIs are top-down and also unrotated, so convert through the
-        # UNROTATED box, never through page.rect (which is rotation-applied and
-        # would mis-place every dest on a pdflscape page).
-        box = page.cropbox
-        out[name] = (pno, to[0], box.y1 - to[1])
+        # Named destinations use raw PDF units. Text uses physical points
+        # from the top-left of the visible intersection of the two page boxes.
+        # PyMuPDF reports cropbox.y0 as a downward offset from mediabox.y1.
+        # Both coordinate systems are unrotated, even on a landscape page.
+        media, crop = page.mediabox, page.cropbox
+        left = max(media.x0, crop.x0)
+        top = media.y1 - max(0, crop.y0)
+        scale = user_unit(page)
+        out[name] = (pno, (to[0] - left) * scale, (top - to[1]) * scale)
     return out
 
 
@@ -1350,8 +1354,13 @@ def check(pdf_path, source_paths=None, max_cross_page=None, *,
                       "too few to infer a sequence")
 
     # --- R6: destination landing (post-loop; see dest_landing()).
-    ndest = dest_landing(doc, hard, soft, caption_color=caption_color,
-                        caption_label_weight=caption_label_weight)
+    try:
+        ndest = dest_landing(doc, hard, soft, caption_color=caption_color,
+                            caption_label_weight=caption_label_weight)
+    except ValueError as exc:
+        doc.close()
+        print(f"ERROR: cannot measure caption destination in {pdf_path} ({exc}).")
+        return 2
     # BLD-38 budget. The cross-page population is reported per site above; a
     # sweep that knows the fleet's number can make it a HARD count assertion,
     # so the population cannot grow without a signal. No default budget: the

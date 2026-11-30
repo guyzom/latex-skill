@@ -18,14 +18,14 @@ from build_contract import parse_rgb_hex
 ROOT = Path(__file__).resolve().parent
 
 
-def document(label='Table 1.1.', *, color=0x555555, font='hebo', destination='tbl.1.1', y=100):
+def document(label='Table 1.1.', *, color=0x555555, font='hebo', destination='tbl.1.1', x=0, y=100):
     doc = fitz.open()
     page = doc.new_page(width=595.276, height=841.89)
     rgb = tuple(((color >> shift) & 255) / 255 for shift in (16,8,0))
     page.insert_text((180,200), label, fontname=font, fontsize=12, color=rgb)
     if destination:
         doc.xref_set_key(doc.pdf_catalog(), 'Names',
-            f'<</Dests<</Names[({destination})[{page.xref} 0 R /XYZ 0 {page.rect.height-y} null]]>>>>')
+            f'<</Dests<</Names[({destination})[{page.xref} 0 R /XYZ {x} {page.rect.height-y} null]]>>>>')
     return doc
 
 
@@ -65,6 +65,31 @@ class CaptionStyleTests(unittest.TestCase):
             render.dest_landing(doc,hard,soft,caption_color=0x555555,caption_label_weight='bold')
             self.assertEqual([x[1] for x in hard],['DEST-AT-CAPTION'])
             self.assertEqual(soft,[])
+
+    def test_caption_destinations_use_the_same_physical_points_as_the_text(self):
+        # Both the text baseline and the named destination start at (180, 200).
+        # Changing the PDF page dictionary must move them together.
+        for unit in (1, 2):
+            for rotation in (0, 90, 180, 270):
+                for crop in (None, '[70 55 510 790]', '[-10 55 510 920]'):
+                    with self.subTest(unit=unit, rotation=rotation, crop=crop):
+                        with document(x=180, y=200) as source:
+                            page = source[0]
+                            source.xref_set_key(page.xref, 'MediaBox', '[20 30 620 880]')
+                            if crop:
+                                source.xref_set_key(page.xref, 'CropBox', crop)
+                            source.xref_set_key(page.xref, 'UserUnit', str(unit))
+                            page.set_rotation(rotation)
+                            pdf = source.tobytes()
+                        with fitz.open(stream=pdf, filetype='pdf') as doc:
+                            span = doc[0].get_text('dict')['blocks'][0]['lines'][0]['spans'][0]
+                            _, x, y = render.caption_dests(doc)['tbl.1.1']
+                            self.assertAlmostEqual(x, span['origin'][0], places=3)
+                            self.assertAlmostEqual(y, span['origin'][1], places=3)
+                            hard, soft = [], []
+                            render.dest_landing(doc, hard, soft, 0x555555, 'bold')
+                            self.assertEqual([item[1] for item in hard], ['DEST-AT-CAPTION'])
+                            self.assertEqual(soft, [])
 
     def test_custom_caption_destination_is_measured(self):
         with document(color=0x536570) as doc:
