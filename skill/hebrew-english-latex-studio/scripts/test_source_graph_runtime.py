@@ -165,6 +165,37 @@ def fixtures() -> list[Case]:
 
 
 class SourceGraphRuntimeTests(unittest.TestCase):
+    def test_managed_build_writes_nested_include_auxiliaries_privately(self):
+        from new_document import ROOT, create
+
+        with tempfile.TemporaryDirectory(prefix="tex-managed-include-") as temp:
+            project = Path(temp) / "document"
+            create("general", project, language="english", packages=["import"])
+            chapter = project / "chapters" / "part one" / "intro.tex"
+            chapter.parent.mkdir(parents=True)
+            chapter.write_text(r"\section{Nested chapter}\label{sec:nested}" + "\n", encoding="utf-8")
+            parts = project / "physical"
+            (parts / "deep").mkdir(parents=True)
+            (project / "parts").symlink_to(parts, target_is_directory=True)
+            (parts / "start.tex").write_text(r"\include{deep/ending}" + "\n", encoding="utf-8")
+            (parts / "deep" / "ending.tex").write_text(r"\section{Closing remarks}" + "\n",
+                                                       encoding="utf-8")
+            main = project / "main.tex"
+            main.write_text(main.read_text(encoding="utf-8").replace(
+                r"\end{document}",
+                'See section~\\ref{sec:nested}.\n'
+                '\\include{"chapters/part one/intro"}\n'
+                '\\import{parts/}{start}\n'
+                r"\end{document}"), encoding="utf-8")
+            run = subprocess.run(
+                ["bash", str(project / "build.sh")],
+                env=dict(os.environ, HEBREW_LATEX_SKILL_ROOT=str(ROOT),
+                         HEBREW_LATEX_PROJECT_ROOT=str(project)),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=240)
+            self.assertEqual(run.returncode, 0, run.stdout[-12000:])
+            self.assertTrue((project / "main.pdf").is_file())
+            self.assertFalse(list(project.rglob("*.aux")))
+
     def check_case(self, case: Case) -> None:
         hashes = []
         for repeat in range(2):

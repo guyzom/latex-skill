@@ -398,7 +398,7 @@ done
 SOURCE_LIST="$BUILD_DIR/sources.txt"
 TEX_SOURCE_LIST="$BUILD_DIR/tex-sources.txt"
 if ! python3 "$SCRIPT_DIR/resolve_tex_sources.py" \
-    --project-root "$PROJECT_ROOT" "$TEX_ABS" >"$SOURCE_LIST"; then
+    --project-root "$PROJECT_ROOT" --prepare-include-dirs "$BUILD_DIR" "$TEX_ABS" >"$SOURCE_LIST"; then
   echo "✗ source dependency graph is incomplete or unsafe."
   exit 1
 fi
