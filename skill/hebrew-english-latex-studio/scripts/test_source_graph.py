@@ -53,6 +53,8 @@ class SourceGraphTests(unittest.TestCase):
             r'\input{"book parts/chapter one"}',
             r'\input "book parts/chapter one"',
             r'\input"book parts/chapter one"',
+            r'\input "book parts/chapter one"\relax',
+            r'\input "book parts/chapter one"\end{document}',
             r'\input{"book parts"/"chapter one".tex}',
             r'\include{"book parts/chapter one"}',
             r'\subfile{"book parts/chapter one"}',
@@ -68,6 +70,7 @@ class SourceGraphTests(unittest.TestCase):
         for command, error in (
             (r'\input{"../outside file"}', "escapes project root"),
             (r'\input "\jobname suffix"', "dynamic path"),
+            (r'\input "chapter one"\jobname', "dynamic path"),
             (r'\input{"chapter one}', "unbalanced filename quotes"),
         ):
             with self.subTest(command=command):

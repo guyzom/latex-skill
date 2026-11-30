@@ -47,8 +47,12 @@ IMPORT = re.compile(
     r"includefrom|subincludefrom)\s*"
     r"\{(?P<directory>[^{}]+)\}\s*\{(?P<path>[^{}]+)\}"
 )
-# A quoted segment can contain spaces in an unbraced TeX filename.
-BARE_INPUT = re.compile(r'\\input(?:\s+|(?="))(?P<path>(?:[^\s%{}"]|"[^"\n{}]*"?)+)')
+# Spaces inside quotes belong to the filename. A following \relax or \end
+# terminates a literal operand; other control sequences can expand into it.
+BARE_INPUT = re.compile(
+    r'\\input(?:\s+|(?="))(?P<path>(?:[^\s%{}"]|"[^"\n{}]*"?)+?)'
+    r'(?=\s|[%{}]|\\(?:relax|end)(?![A-Za-z])|$)'
+)
 DYNAMIC = re.compile(r"[\\#$]")
 # With the ordinary TeX catcodes, a control word consumes all following letters;
 # a control symbol consumes exactly the next character. A pair of backslashes
