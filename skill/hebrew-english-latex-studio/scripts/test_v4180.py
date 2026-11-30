@@ -134,6 +134,32 @@ class IntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'main.tex'; p.write_text(raw,encoding='utf-8')
             return subprocess.run([sys.executable,str(ROOT/'scripts'/script),str(p)],capture_output=True,text=True,timeout=30)
+
+    def test_equation_label_after_display_warns_at_the_label(self):
+        raw = "\\begin{equation}x=1\\end{equation}% explanation\n" \
+              "% another comment\n\\label{balance}\nSee \\eqref{balance}.\n"
+        p = self.invoke('check_source_hazards.py', raw)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('main.tex:3: [LABEL-AFTER-EQUATION] WARN', p.stdout)
+        self.assertIn(r'\label{balance}', p.stdout)
+
+    def test_equation_label_scopes(self):
+        source = r'''
+\begin{equation}x=1\label{eq:inside}\end{equation}
+\section{Results}\label{sec:results}
+\begin{align}a&=1\label{eq:a}\\ b&=2\label{eq:b}\end{align}
+\verb|\end{equation}\label{fake}|
+\begin{verbatim}
+\end{equation}\label{fake}
+\end{verbatim}
+\begin{equation}x=2\end{equation}\verb|visible|\label{page:later}
+% \end{equation}\label{comment}
+\\end{equation}\label{escaped}
+'''
+        p = self.invoke('check_source_hazards.py', source)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn('[LABEL-AFTER-EQUATION]', p.stdout)
+
     def test_new_math_rule_is_wired_into_real_hazard_gate(self):
         p=self.invoke('check_source_hazards.py',BAD)
         self.assertEqual(p.returncode,1,p.stdout+p.stderr)

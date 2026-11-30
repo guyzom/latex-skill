@@ -36,6 +36,14 @@ Advisory layout warning:
     ``multicols`` region, or through a custom macro expanded there.  The
     combination can force an almost-empty page under RTL column output.
 
+Advisory notation warning:
+  * UNBRACED-NUMERIC-SCRIPT — TeX takes just one token after a superscript
+    or subscript marker. A contiguous number such as ``^10`` or ``_-1`` can
+    leave part of the intended script on the baseline.
+
+An equation label immediately after a numbered display may capture an
+outer counter. Its source-location warning is advisory in every mode.
+
 Comments and verb/lstinline/block literals are masked in lexical source order.
 Only the literal itself is exempt; surrounding live mathematics stays checked.
 
@@ -58,7 +66,7 @@ from pdf_string_source import linebreak_findings
 
 
 LITERAL_ENVS = ("lstlisting", "lstlisting*", "verbatim", "verbatim*",
-                "Verbatim", "Verbatim*")
+                "Verbatim", "Verbatim*", "minted", "comment", "filecontents", "filecontents*")
 MATH_ENVS = (
     "equation", "equation*", "align", "align*", "alignat", "alignat*",
     "gather", "gather*", "multline", "multline*", "flalign", "flalign*",
@@ -192,6 +200,31 @@ def line_number(text: str, pos: int) -> int:
     return text.count("\n", 0, pos) + 1
 
 
+NUMBERED_DISPLAY = re.compile(r"\{(equation|align|alignat|flalign|gather|multline|eqnarray)\}")
+LABEL_COMMAND = re.compile(r"\\label(?![A-Za-z@])")
+LITERAL_LABEL_KEY = re.compile(r"\{([^{}\s\\%#]+)\}")
+
+
+def late_equation_labels(path: Path, raw: str, masked: str):
+    for command in _CONTROL.finditer(masked):
+        if command[1] != "end":
+            continue
+        display = NUMBERED_DISPLAY.match(raw, _tex_space(raw, command.end()))
+        if display is None:
+            continue
+        # Only whitespace/comments can separate these commands. A masked
+        # literal between them is visible content in the original document.
+        label = LABEL_COMMAND.match(raw, _tex_space(raw, display.end()))
+        if label is None:
+            continue
+        key = LITERAL_LABEL_KEY.match(raw, _tex_space(raw, label.end()))
+        if key:
+            yield Finding(path, line_number(raw, label.start()), "LABEL-AFTER-EQUATION",
+                          rf"\label{{{key[1]}}} follows \end{{{display[1]}}} and can "
+                          "pick up an outer counter. For the equation number, "
+                          "place the label inside the display.", warning=True)
+
+
 def balanced_close(text: str, open_pos: int) -> int | None:
     depth = 0
     for i in range(open_pos, len(text)):
@@ -204,12 +237,11 @@ def balanced_close(text: str, open_pos: int) -> int | None:
     return None
 
 
-def mask_text_macros(math: str) -> str:
+def mask_text_macros(math: str, macros=TEXT_IN_MATH_MACROS + REF_ARG_MACROS) -> str:
     """Blank prose and reference-key arguments inside math — words in either
     are not rendered commands."""
     chars = list(math)
-    names = "|".join(re.escape(n)
-                     for n in TEXT_IN_MATH_MACROS + REF_ARG_MACROS)
+    names = "|".join(re.escape(n) for n in macros)
     pat = re.compile(r"\\(?:" + names + r")\*?\s*\{")
     pos = 0
     while True:
@@ -227,9 +259,9 @@ def mask_text_macros(math: str) -> str:
     return "".join(chars)
 
 
-def math_bodies(text: str):
-    """Yield non-overlapping ``(start, body)`` math regions."""
-    envs = "|".join(re.escape(e) for e in MATH_ENVS)
+def math_bodies(text: str, environments=MATH_ENVS):
+    """Yield non-overlapping (start, end, body) math regions."""
+    envs = "|".join(re.escape(e) for e in environments)
     patterns = [
         (re.compile(r"\\begin\{(" + envs + r")\}(.*?)\\end\{\1\}", re.S), 2),
         (re.compile(r"\\\[(.*?)\\\]", re.S), 1),
@@ -272,6 +304,43 @@ def bare_command_findings(path: Path, text: str) -> list[Finding]:
                 f"'{word}' appears as text inside math; did you mean \\{word}?",
             ))
     return findings
+
+
+# Adjacent digits, or a sign immediately followed by a digit, are the
+# evidence for a split number. A lone script token or spaced factors can
+# be intentional (e.g. a positive ion followed by a coefficient).
+NUMERIC_SCRIPT = re.compile(
+    r"(?<!\^)([\^_])\s*([+-][0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+|[0-9]{2,})")
+SCRIPT_TEXT_MACROS = (
+    "text", "textrm", "textnormal", "textit", "textbf", "texttt", "textsf",
+    "mbox", "hbox", "intertext", "shortintertext", "operatorname", "en", "h",
+)
+
+
+def numeric_script_findings(path: Path, text: str) -> list[Finding]:
+    if not NUMERIC_SCRIPT.search(text):
+        return []
+    # Neutralize pairs of backslashes and escaped delimiters/markers before
+    # finding math. Preserve offsets, and do not join surrounding tokens.
+    source = re.sub(r"\\[\\$^_]", "!!", text)
+    source = mask_text_macros(source, REF_ARG_MACROS + ("code", "detokenize", "url", "href", "path"))
+    regions = list(math_bodies(source, MATH_ENVS + ("math", "displaymath", "eqnarray", "eqnarray*")))
+    for match in re.finditer(r"\\ensuremath\s*\{", source):
+        end = balanced_close(source, match.end() - 1)
+        if end is not None:
+            regions.append((match.end(), end, source[match.end():end]))
+    findings = {}
+    for start, _, body in regions:
+        for match in NUMERIC_SCRIPT.finditer(mask_text_macros(body, SCRIPT_TEXT_MACROS)):
+            pos = start + match.start()
+            marker, number = match.groups()
+            findings[pos] = Finding(
+                path, line_number(text, pos), "UNBRACED-NUMERIC-SCRIPT",
+                f"TeX attaches only '{number[0]}' to '{marker}'. "
+                f"If the whole number is the script, write {marker}{{{number}}}.",
+                warning=True,
+            )
+    return [findings[pos] for pos in sorted(findings)]
 
 
 # v4.26.0 — BLD-70: COMPILE-TIME CONTOURS. pgfplots' `contour lua` and
@@ -450,6 +519,8 @@ def main(argv=None) -> int:
         hard.extend(Finding(path, line, flag, message)
                     for line, flag, message in linebreak_findings(raw_sources[path]))
         warnings.extend(needspace_findings(path, text, hazardous_macros))
+        warnings.extend(numeric_script_findings(path, text))
+        warnings.extend(late_equation_labels(path, raw_sources[path], text))
 
     for finding in hard + warnings:
         level = "WARN" if finding.warning else "ERROR"
@@ -458,12 +529,11 @@ def main(argv=None) -> int:
 
     if hard:
         print(f"✗ source hazard gate: {len(hard)} hard finding(s), "
-              f"{len(warnings)} layout warning(s).")
+              f"{len(warnings)} advisory warning(s).")
         return 1
     if warnings:
-        print(f"⚠ source hazard gate: {len(warnings)} advisory layout warning(s); "
-              "render every page and inspect column flow.")
-        return 1 if args.strict_layout else 0
+        print(f"⚠ source hazard gate: {len(warnings)} advisory warning(s).")
+        return int(args.strict_layout and any(w.flag == "NEEDSPACE-IN-MULTICOLS" for w in warnings))
     print("✓ source hazard gate clean: no bare command words, split heading math, "
           "PDF-string line-break arguments, compile-time pgfplots contours, "
           "or Needspace-in-multicols expansion.")

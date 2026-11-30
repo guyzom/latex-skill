@@ -210,4 +210,50 @@ class CliTests(unittest.TestCase):
         self.assertIn('live.tex:2:',result.stdout)
         self.assertNotIn('literal.tex:1:',result.stdout)
 
+    def test_numeric_scripts_report_each_marker_at_its_original_line(self):
+        source = '\n'.join([
+            r'\[x^10 + a_12\]',
+            r'\begin{align*} x^-1 &= a_+12 \\',
+            r'y^{2} &= \mathbf{x^0.25} \end{align*}',
+            r'\ensuremath{v_{1}+ v_',
+            r' 23}',
+            r'\begin{math} a_11 \end{math}',
+        ])
+        result = self.run_cli(source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.run_cli(source, '--strict-layout').returncode, 0)
+        rows = [line for line in result.stdout.splitlines() if '[UNBRACED-NUMERIC-SCRIPT]' in line]
+        expected = [(1, '^{10}'), (1, '_{12}'), (2, '^{-1}'), (2, '_{+12}'),
+                    (3, '^{0.25}'), (4, '_{23}'), (6, '_{11}')]
+        self.assertEqual(len(rows), len(expected), result.stdout)
+        for row, (number, fix) in zip(rows, expected):
+            self.assertIn(f'main.tex:{number}: [UNBRACED-NUMERIC-SCRIPT] WARN:', row)
+            self.assertIn(fix, row)
+
+    def test_numeric_script_controls(self):
+        for source in (
+            r'Prose: x^10, a_12, \$x^-1\$.',
+            r'$\mathrm{x}^{10}+a_{12}+x^{-1}+x^2+a_i+H^+ 2H^-$',
+            r'$x^2 3 + y^{1}0 + \_12 + \^10$',
+            r'$$x^{10} + \text{key_12; key^10} + \label{eq:x_42}$$',
+            r'$$\intertext{\textbf{file_42}}\detokenize{raw_12}$$',
+            r'\url{https://example.org/$name_12$}',
+            r'\\[2pt] a_12 \\[2pt] x^10 \\]',
+            r'\verb!$x^10$! % $x^-1$',
+            r'\begin{lstlisting} $a_12$ \end{lstlisting}',
+            r'\begin{minted}{tex} $x^10$ \end{minted}',
+            r'\begin{comment} $x^10$ \end{comment}',
+            r'\begin{tikzpicture}\draw plot (\x, \x^12);\end{tikzpicture}',
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(h.numeric_script_findings(Path('case.tex'), h.mask_source(source)), [])
+
+    def test_numeric_script_after_escaped_delimiters_and_inside_nested_math(self):
+        source = r'Price \$5. \\$x^-1$ \(\ensuremath{a_12}\) $$z^10$$'
+        findings = h.numeric_script_findings(Path('case.tex'), h.mask_source(source))
+        self.assertEqual(len(findings), 3)
+        for finding, fix in zip(findings, ('^{-1}', '_{12}', '^{10}')):
+            self.assertTrue(finding.warning)
+            self.assertIn(fix, finding.message)
+
 if __name__=='__main__': unittest.main(verbosity=2)
