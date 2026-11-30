@@ -123,8 +123,9 @@
           {\iflanguage{english}{Exercise}{תרגיל}}
           {\iflanguage{english}{Solution~to~exercise}{פתרון~לתרגיל}}
         \c_space_tl
-        % Direction BEFORE box creation is required by older RTL engines.
-        \en{\mbox{\l__hllstudy_id_tl :}}\c_space_tl
+        % Keep the ID in LTR order. The colon follows the surrounding heading
+        % direction, and the outer box keeps it attached to the ID.
+        \mbox{\en{\mbox{\l__hllstudy_id_tl}}:}\c_space_tl
         \__hllstudy_title:
       }
     \par\nobreak\smallskip

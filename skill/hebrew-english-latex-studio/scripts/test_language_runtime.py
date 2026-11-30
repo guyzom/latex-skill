@@ -1748,6 +1748,48 @@ See \autoref{ch:en} and \autoref{app:en}.
         self.assertLess(clearance(directory),0)
 
 
+    def test_study_gallery_heading_order(self):
+        assets = ROOT / 'assets'
+        result, directory = self.compile(
+            (assets / 'example_study.tex').read_text(encoding='utf-8'), 'study-gallery', passes=3,
+            local_sources={'study_components.tex': (assets / 'study_components.tex').read_text(encoding='utf-8')})
+        self.assertEqual(result.returncode, 0, result.stdout[-6000:])
+        # Scope each check to the heading's own destination. The regular-weight
+        # links below it repeat the ID and the title, sometimes in another locale.
+        cases = [
+            ('exercise.relative-path',  'hebrew',  '1.1',  'שני'[::-1]),
+            ('exercise.authored-id',    'hebrew',  '07-1', 'Git'),
+            ('exercise.reflection',     'hebrew',  '1.3',  'שאלה'[::-1]),
+            ('exercise.second-chapter', 'english', '2.1',  'Asecond'),
+            ('solution.second-chapter', 'hebrew',  '2.1',  'Asecond'),
+            ('solution.relative-path',  'hebrew',  '1.1',  'שני'[::-1]),
+            ('solution.authored-id',    'english', '07-1', 'Git'),
+        ]
+        with fitz.open(directory / 'main.pdf') as pdf:
+            for anchor, locale, identifier, title_fragment in cases:
+                with self.subTest(heading=anchor):
+                    pno, _, y = pdf.resolve_link('#hllstudy' + anchor)
+                    self.assertGreaterEqual(pno, 0)
+                    page = pdf[pno]
+                    rows = paragraph_glyph_lines(page, fitz.Rect(0, y, page.rect.width, page.rect.height))
+                    heading = next((row for row in rows if any('bold' in c['font'].lower() for c in row)), None)
+                    self.assertIsNotNone(heading, 'missing heading at ' + anchor)
+                    # Physical left-to-right order. In a Hebrew heading the colon
+                    # must be left of the whole LTR identifier, next to the title.
+                    line = ''.join(c['char'] for c in sorted(heading, key=lambda c: c['box'].x0))
+                    exercise = anchor.startswith('exercise.')
+                    if locale == 'hebrew':
+                        label = 'תרגיל' if exercise else 'פתרון לתרגיל'
+                        suffix = ':' + identifier + label.replace(' ', '')[::-1]
+                        self.assertTrue(line.endswith(suffix), (line, suffix))
+                        title = line.removesuffix(suffix)
+                    else:
+                        label = 'Exercise' if exercise else 'Solutiontoexercise'
+                        prefix = label + identifier + ':'
+                        self.assertTrue(line.startswith(prefix), (line, prefix))
+                        title = line.removeprefix(prefix)
+                    self.assertIn(title_fragment, title)
+
     def test_study_original_identity_and_routes(self):
         component=(ROOT/'assets/study_components.tex').read_text()
         cases=[('english','english','report'),('hebrew','hebrew','report'),
