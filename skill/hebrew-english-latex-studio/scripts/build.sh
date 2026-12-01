@@ -738,7 +738,13 @@ multi=$(count "There were multiply-defined labels")
 # colored boxes, tablebox+tabular, minipage, minipage>tabular, longtable, a footnote
 # split across pages, \footnotemark+\footnotetext, …), and 147 real build logs from a
 # corpus that genuinely uses footnotes produced ZERO hits.
-dropfn=$(count "unreferenced destination with name 'Hfootnote")
+# LuaTeX can replace an undefined link target with a valid /Fit destination
+# on the last page. Only the final engine log distinguishes that fallback
+# from an intentional page destination. Match actual backend diagnostics.
+destination_warning='^warning[[:space:]]*(pdf backend): unreferenced destination with '
+footnote_warning="${destination_warning}name 'Hfootnote"
+missing_destinations=$(count "$destination_warning")
+dropfn=$(count "$footnote_warning")
 # v3.76: DROPPED LISTING TEXT. Everything between \begin{lstlisting}(+options)
 # and the end of that SOURCE LINE is consumed into \lst@dropped and never
 # rendered — listings emits a WARNING, the compile exits 0, and the code line
@@ -753,8 +759,7 @@ droplst=$(count "Text dropped after begin of listing")
 # canonical preamble does not install such a guard.
 bidi_skips=$(count "HEBLLP-BIDI-SKIP:")
 fontwarn=$(count "LaTeX Font Warning")
-# v3.70: OTHER destination warnings were invisible — the gate greps only the
-# Hfootnote family. "ignoring duplicate destination" outside the benign
+# v3.70: "ignoring duplicate destination" outside the benign
 # lstnumber./lstlisting./page. families means two anchors CLAIMED THE SAME NAME
 # and one link now lands on the wrong one. Warn tier for the benign families
 # (the skill's own examples emit 5 of those); count the rest for the hard gate.
@@ -796,6 +801,7 @@ echo "  hyperref PDF warnings   : $toks   (math in a heading without \\texorpdfs
 echo "  undefined references    : $undef   (MUST be 0 — else '??' ships on the page)"
 echo "  multiply-defined labels : $multi   (MUST be 0 — else \\ref prints a wrong number)"
 echo "  dropped footnotes       : $dropfn   (MUST be 0 — note text lost from a box/cell)"
+echo "  undefined PDF targets   : $missing_destinations   (includes dropped footnote targets)"
 echo "  dropped listing text    : $droplst   (MUST be 0 — code on the \\begin line is lost)"
 echo "  unreordered bidi boxes : $bidi_skips   (MUST be 0)"
 echo "  font substitutions     : $fontwarn   (MUST be 0)"
@@ -886,10 +892,17 @@ if [ "$multi" != "0" ]; then
   fail=1
 fi
 
+if [ "$missing_destinations" -gt "$dropfn" ]; then
+  echo "✗ undefined internal PDF destination — the link can open the wrong page."
+  grep "$destination_warning" "$LOG" | grep -v "$footnote_warning" | head -5
+  echo "  → check each link against the name or number of its intended target."
+  fail=1
+fi
+
 # 3c) v3.60: dropped footnote — the marker printed but the NOTE TEXT is gone.
 if [ "$dropfn" != "0" ]; then
   echo "✗ $dropfn footnote(s) SILENTLY DROPPED — the marker prints, the text is lost:"
-  grep "unreferenced destination with name 'Hfootnote" "$LOG" | head -5
+  grep "$footnote_warning" "$LOG" | head -5
   echo "  → a \\footnote inside a bare tabular cell (any column type), a \\multicolumn,"
   echo "    a TikZ node, a \\parbox or a \\text{} in math cannot migrate out of the box."
   echo "    Use \\footnotemark[n] in the cell + \\footnotetext[n]{...} after the box."

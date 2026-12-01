@@ -125,6 +125,8 @@ Checks (all empirically validated against deliberately-broken fixtures):
   Keyed study headings. A native exercise or solution label followed physically
       in its reading direction by a colon and then the ID places the colon on
       the wrong side. Inspect the first line at the named heading target.
+      Native numbered study links also declare their expected ID and target.
+      Compare the visible glyph order in each marked link with that ID.
 
 Exit status: 1 if a hard check fails, 0 when the PDF passes.
 This is a REQUIRED gate after build.sh, but it still does not see content
@@ -833,23 +835,45 @@ def caption_dests(doc):
     return _render_destinations(doc)[0]
 
 
+def _study_rows(raw, clip=None):
+    """Physical rows, optionally clipped to a link and read along its text axis."""
+    by_direction = {}
+    for block in raw['blocks']:
+        for line in block.get('lines', []):
+            dx, dy = line['dir']
+            if clip is None and abs(dy) > 0.01:
+                continue  # Heading targets are measured on horizontal baselines.
+            if clip is not None and not fitz.Rect(line['bbox']).intersects(clip):
+                continue
+            glyphs = by_direction.setdefault((dx, dy), [])
+            unrotate = fitz.Matrix(dx, -dy, dy, dx, 0, 0)
+            for span in line['spans']:
+                if span.get('alpha', 255) == 0 or (span.get('char_flags', 24) & 24) == 0:
+                    continue  # Only filled or stroked glyphs are visible.
+                for ch in span['chars']:
+                    if not ch['c'].strip():
+                        continue
+                    box = fitz.Rect(ch['bbox'])
+                    if clip is not None and (box.tl + box.br) / 2 not in clip:
+                        continue
+                    baseline = ch['origin'][1]
+                    if clip is not None and (dx, dy) != (1, 0):
+                        # A rotatebox turns both the ID and its reading axis.
+                        # The bounding box alone overstates glyph width at an angle.
+                        box = (fitz.recover_char_quad((dx, dy), span, ch) * unrotate).rect
+                        baseline = (fitz.Point(ch['origin']) * unrotate).y
+                    glyphs.append((baseline, ch['c'], box))
+    for glyphs in by_direction.values():
+        yield from _physical_line_fragments(glyphs)
+
+
 def _study_heading_findings(doc, destinations):
     """Detect a separator between a native role and its ID at a keyed heading."""
     by_page = {}
     for name, (pno, x, y) in destinations.items():
         by_page.setdefault(pno, []).append((name, x, y))
     for pno, targets in by_page.items():
-        glyphs = []
-        for block in doc[pno].get_text('rawdict')['blocks']:
-            for line in block.get('lines', []):
-                if abs(line['dir'][1]) > 0.01:
-                    continue
-                for span in line['spans']:
-                    if span.get('alpha', 255) == 0 or (span.get('char_flags', 24) & 24) == 0:
-                        continue  # Only filled or stroked glyphs form a visible heading.
-                    glyphs.extend((ch['origin'][1], ch['c'], fitz.Rect(ch['bbox']))
-                                  for ch in span['chars'] if ch['c'].strip())
-        rows = list(_physical_line_fragments(glyphs))
+        rows = list(_study_rows(doc[pno].get_text('rawdict')))
         for name, x, y in targets:
             english, hebrew = STUDY_ROLES[name.partition('.')[0]]
             # The component raises the target by a local baseline at the
@@ -869,6 +893,59 @@ def _study_heading_findings(doc, destinations):
                                f"'{name}' prints the colon between the role and ID. "
                                "Place it on the title side of the ID.")
                 break
+
+
+def _study_id_in_rect(raw, rect, expected):
+    """Match a complete ID in physical reading order inside a link rectangle."""
+    for _, row in _study_rows(raw, rect):
+        text, previous = [], None
+        for c, box in row:
+            if previous and box.x0 - previous.x1 > .15 * box.height:
+                text.append(' ')  # A TeX interword space need not have a glyph.
+            text.append(c)
+            previous = box
+        physical = unicodedata.normalize('NFKC', ''.join(text))
+        if expected in re.findall(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*', physical):
+            return True
+    return False
+
+
+def _study_reference_findings(doc, destinations):
+    """Check owned native number references, including split autoref annotations."""
+    pending, found = {}, set()
+    for page in doc:
+        raw = None
+        for link in page.get_links():
+            xref = link['xref']
+            if not xref:
+                continue
+            kind, expected = doc.xref_get_key(xref, 'HLLStudyID')
+            if kind != 'string':
+                continue  # Custom text in a hyperlink to the same exercise is valid.
+            _, target = doc.xref_get_key(xref, 'HLLStudyTarget')
+            _, serial = doc.xref_get_key(xref, 'HLLStudyRef')
+            pno = page.number + 1
+            if target not in destinations or link.get('nameddest') != target:
+                yield pno, 'STUDY-REF-TARGET', f"Reference to '{expected}' must open '{target}'."
+            key = (target, expected, serial)
+            pending.setdefault(key, pno)
+            if key in found:
+                continue
+            if raw is None:
+                raw = page.get_text('rawdict')
+                # Link rectangles are rotated physical points. MuPDF's derotation
+                # translation is in PDF user units; text uses unrotated points.
+                matrix = page.derotation_matrix
+                scale = user_unit(page)
+                matrix.e *= scale
+                matrix.f *= scale
+            if _study_id_in_rect(raw, link['from'] * matrix, expected):
+                found.add(key)
+    for key, pno in pending.items():
+        if key not in found:
+            target, expected, _ = key
+            yield (pno, 'STUDY-REF-ID',
+                   f"Reference to '{target}' must print '{expected}' in that order.")
 
 
 def dest_landing(doc, hard, soft, caption_color=CAP_COLOR, caption_label_weight='normal', *, dests=None):
@@ -1409,6 +1486,7 @@ def check(pdf_path, source_paths=None, max_cross_page=None, *,
     try:
         captions, study = _render_destinations(doc)
         hard.extend(_study_heading_findings(doc, study))
+        hard.extend(_study_reference_findings(doc, study))
         ndest = dest_landing(doc, hard, soft, caption_color=caption_color,
                             caption_label_weight=caption_label_weight, dests=captions)
     except ValueError as exc:

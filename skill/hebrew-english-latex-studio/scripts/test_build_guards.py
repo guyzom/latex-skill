@@ -729,6 +729,49 @@ def run_configured_package_roots(project: Path) -> None:
         assert f'untrusted external TeX input: {package}' not in output, output
         assert not (src / 'doc.pdf').exists(), output
 
+def run_unresolved_pdf_destination(project: Path) -> None:
+    """A broken hyperlink must fail even when the engine supplies a real PDF page."""
+    import fitz
+
+    project.mkdir()
+    (project / "preamble.tex").write_bytes((SKILL / "assets/preamble.tex").read_bytes())
+    tex = project / "main.tex"
+    source = r"""\def\lakitlanguageprofile{english}
+\input{preamble.tex}
+\hypersetup{pdftitle={Internal link destinations}}
+\typeout{Documentation example: unreferenced destination with name 'sample'}
+\begin{document}
+\section{Overview}\pdfextension dest name {overview} fit\relax Opening page.
+\clearpage\section{Review}
+\hyperlink{appendix.results}{Jump to results}. \hyperlink{overview}{Back to overview}.
+\clearpage\section{Results}\hypertarget{appendix.results}{}Verified results.
+\clearpage\section{Closing}Unrelated closing material.
+\end{document}
+"""
+    env = dict(os.environ, HEBREW_LATEX_PROJECT_ROOT=str(project), HEBREW_LATEX_FONT_DIR=str(FONTS))
+
+    def build(content: str) -> subprocess.CompletedProcess[str]:
+        tex.write_text(content, encoding="utf-8")
+        return subprocess.run(["bash", str(BUILD), str(tex)], env=env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+
+    good = build(source)
+    assert good.returncode == 0, good.stdout
+    published = project / "main.pdf"
+    verified = published.read_bytes()
+    with fitz.open(published) as doc:
+        # Physical page 2 links both forwards to page 3 and backwards to page 1.
+        links = {link["nameddest"]: link["page"] for link in doc[1].get_links()}
+        assert links == {"appendix.results": 2, "overview": 0}, links
+        assert doc.resolve_names()["overview"]["dest"] == "/Fit"
+
+    broken = build(source.replace(r"\hyperlink{appendix.results}", r"\hyperlink{appendix.result}"))
+    assert broken.returncode == 1, broken.stdout
+    assert "undefined internal PDF destination" in broken.stdout, broken.stdout
+    assert "unreferenced destination with name 'appendix.result'" in broken.stdout, broken.stdout
+    assert published.read_bytes() == verified, "broken link replaced the verified PDF"
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -745,6 +788,7 @@ def main(argv: list[str] | None = None) -> None:
             run_late_pass_recorder_escape(root / "late-pass")
             run_prior_output_dependency(root / "prior-output")
             run_project_input_mutation_blocks_convergence(root / "mutating-input")
+            run_unresolved_pdf_destination(root / "link-destination")
             run_configured_package_roots(root / "configured-package-roots")
             run_managed_index_controls(root / "managed-index")
             run_index_output_controls(root / "index-output")

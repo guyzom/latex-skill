@@ -128,6 +128,51 @@ class CaptionStyleTests(unittest.TestCase):
 
 
 class StudyHeadingTests(unittest.TestCase):
+    def test_native_reference_order_and_destination(self):
+        first = 'hllstudyexercise.first'
+        second = 'hllstudyexercise.second'
+        with fitz.open() as source:
+            page = source.new_page()
+            links = []
+
+            def annotation(y, printed, dest, *, expected=None, target=first, serial=1, rotate=0):
+                page.insert_text((60, y), printed, rotate=rotate)
+                rect = fitz.Rect(-1, -10, fitz.get_text_length(printed) + 1, 1) * fitz.Matrix(-rotate)
+                rect += (60, y, 60, y)
+                attrs = ''
+                if expected is not None:
+                    attrs = (f'/HLLStudyID ({expected}) /HLLStudyTarget ({target}) '
+                             f'/HLLStudyRef {serial}')
+                xref = source.get_new_xref()
+                source.update_object(xref,
+                    f'<</Type/Annot /Subtype/Link /Rect [{rect.x0} {page.rect.height-rect.y1} '
+                    f'{rect.x1} {page.rect.height-rect.y0}] /A <</S/GoTo /D ({dest})>> {attrs}>>')
+                links.append(f'{xref} 0 R')
+
+            annotation(80, 'A.14-2', first, expected='2-A.14')  # Reordered native ref.
+            annotation(110, 'A.14-2', second, expected='A.14-2', target=second, serial=2)
+            annotation(140, 'Part of', first, expected='2-A.14', serial=3)  # Wrapped autoref.
+            annotation(155, 'exercise 2-A.14', first, expected='2-A.14', serial=3)
+            annotation(185, '2-A.14', second, expected='2-A.14', serial=4)  # Swapped target.
+            annotation(210, 'A.14-2', first)  # Authored link text with the same destination.
+            annotation(240, '12', first, expected='2', serial=5)  # Substrings cannot pass.
+            annotation(310, '2-A.14', first, expected='2-A.14', serial=6, rotate=90)
+            annotation(390, 'A.14-2', first, expected='2-A.14', serial=7, rotate=90)
+            names = ' '.join(f'({dest})[{page.xref} 0 R /XYZ 60 780 null]' for dest in (first, second))
+            source.xref_set_key(source.pdf_catalog(), 'Names', '<</Dests<</Names[' + names + ']>>>>')
+            source.xref_set_key(page.xref, 'Annots', '[' + ' '.join(links) + ']')
+            for unit in (1, 2):
+                for rotation in (0, 90, 180, 270):
+                    with self.subTest(unit=unit, rotation=rotation):
+                        source.xref_set_key(page.xref, 'UserUnit', str(unit))
+                        source.xref_set_key(page.xref, 'CropBox', '[25 45 550 815]')
+                        page.set_rotation(rotation)
+                        with fitz.open(stream=source.tobytes()) as doc:
+                            _, study = render._render_destinations(doc)
+                            hits = list(render._study_reference_findings(doc, study))
+                            self.assertCountEqual([flag for _, flag, _ in hits],
+                                                  ['STUDY-REF-ID'] * 3 + ['STUDY-REF-TARGET'])
+
     def test_cli_reports_only_misordered_native_prefixes_at_study_anchors(self):
         latin = fitz.Font('helv')
         hebrew = fitz.Font(script=fitz.UCDN_SCRIPT_HEBREW)

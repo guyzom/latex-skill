@@ -1861,6 +1861,82 @@ See \autoref{ch:en} and \autoref{app:en}.
         changed=[(x['role'],x['key'],x['origin_title_counter']) for x in measured['headings'] if not x['title_frozen_pass']]
         self.assertEqual(changed,[('solution','first','2')])
 
+    def test_native_study_references_preserve_id_and_original_title_direction(self):
+        component = (ROOT / 'assets/study_components.tex').read_text()
+        header = profile_header('hebrew-with-english', 'hebrew')
+        source = header + r'''
+\input{study_components.tex}
+\begin{document}
+\pdfbookmark[1]{\ref{study:exercise:first} / \nameref{study:solution:first}}{native-references}
+ראו \ref{study:exercise:first}.\par
+ראו \ref{study:exercise:second}.\par
+ראו \autoref{study:solution:first}.\par
+ראו \nameref{study:solution:first}.\par
+ראו \ref{original-alias}.\par
+ראו \hyperref[study:exercise:first]{\en{Other}}.\par
+ראו \pageref{study:exercise:first}.\par
+ראו \(n=\ref{study:exercise:first}\).\par
+ראו \(n=\nameref{study:exercise:first}\).\par
+\begin{englishprose}
+See \autoref{study:exercise:first}.\par
+See \nameref{study:exercise:second}.\par
+Stars \ref*{study:exercise:first}, \autoref*{study:exercise:second},
+and \nameref*{study:solution:first}.\par
+\end{englishprose}
+\clearpage
+\begin{englishprose}
+\begin{studyexercise}[id={2-A.14}]{first}{Why now?}\label{original-alias}
+Answer the question.\end{studyexercise}
+\end{englishprose}
+\begin{studyexercise}[id={A.14-2},solution=false]{second}{למה עכשיו?}
+השיבו לשאלה.\end{studyexercise}
+\begin{studysolution}{first}תשובה.\end{studysolution}
+\typeout{STUDY-RAW-ID=\getrefnumber{study:exercise:first}}
+\end{document}
+'''
+        result, directory = self.compile(source, 'native-study-references', passes=3,
+                                          local_sources={'study_components.tex': component})
+        self.assertEqual(result.returncode, 0, result.stdout[-6000:])
+        self.assertIn('STUDY-RAW-ID=2-A.14', result.stdout)
+        with fitz.open(directory / 'main.pdf') as doc:
+            self.assertEqual(doc.get_toc()[0][1], '2-A.14 / Why now?')
+            page = doc[0]
+            expected = [
+                ('hllstudyexercise.first', '2-A.14', '2-A.14'),
+                ('hllstudyexercise.second', 'A.14-2', 'A.14-2'),
+                ('hllstudysolution.first', '2-A.14' + 'פתרון'[::-1], '2-A.14'),
+                ('hllstudysolution.first', 'Whynow?', None),
+                ('hllstudyexercise.first', '2-A.14', '2-A.14'),
+                ('hllstudyexercise.first', 'Other', None),
+                ('hllstudyexercise.first', '2', None),
+                ('hllstudyexercise.first', '2-A.14', '2-A.14'),
+                ('hllstudyexercise.first', 'Whynow?', None),
+                ('hllstudyexercise.first', 'Exercise2-A.14', '2-A.14'),
+                ('hllstudyexercise.second', 'למהעכשיו?'[::-1], None),
+            ]
+            links = page.get_links()
+            self.assertEqual(len(links), len(expected))
+            serials = set()
+            for link, (target, visible, identifier) in zip(links, expected):
+                with self.subTest(target=target, visible=visible):
+                    self.assertEqual(link['nameddest'], target)
+                    self.assertEqual(doc.resolve_link('#' + target)[0], 1)
+                    rows = paragraph_glyph_lines(page, fitz.Rect(link['from']))
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(''.join(c['char'] for c in sorted(rows[0], key=lambda c: c['box'].x0)), visible)
+                    xref = link['xref']
+                    if identifier is None:
+                        self.assertEqual(doc.xref_get_key(xref, 'HLLStudyID')[0], 'null')
+                    else:
+                        self.assertEqual(doc.xref_get_key(xref, 'HLLStudyID'), ('string', identifier))
+                        self.assertEqual(doc.xref_get_key(xref, 'HLLStudyTarget'), ('string', target))
+                        kind, serial = doc.xref_get_key(xref, 'HLLStudyRef')
+                        self.assertEqual(kind, 'int')
+                        self.assertNotIn(serial, serials)
+                        serials.add(serial)
+            self.assertIn('Stars2-A.14,ExerciseA.14-2,andWhynow?.',
+                          ''.join(page.get_text().split()))
+
     def test_study_invalid_declarations_fail_closed(self):
         component=(ROOT/'assets/study_components.tex').read_text()
         header=profile_header('english','english').replace(r'\input{preamble.tex}',r'\input{preamble.tex}'+'\n'+r'\input{study_components.tex}')

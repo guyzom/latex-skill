@@ -12,7 +12,7 @@ import tempfile
 import unittest
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
-CODES = {'2013','2014','2026','2190','2192','2194','21D2','2212','221E','2260','2264','2265'}
+CODES = {'2013','2014','2026','2190','2192','2194','21D2','2212','221E','2248','2260','2264','2265'}
 
 class CharacterTable(unittest.TestCase):
     def test_01_only_declared_technical_codepoints_are_registered(self):

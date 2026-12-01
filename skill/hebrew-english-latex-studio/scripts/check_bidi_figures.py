@@ -166,7 +166,7 @@ import re
 import sys
 sys.dont_write_bytecode = True
 from heading_source import COMMAND, clean_source, group, inline_literal_end, label_findings
-from language_context import LanguageContext, LanguageConfig, declared_config
+from language_context import LanguageContext, LanguageConfig, clean_language_source, declared_config
 from architecture_contract import (
     CAP_HIDE_SECTION_NUMBERING,
     CAP_SHOWONLYREFS,
@@ -1791,9 +1791,86 @@ def _mask_native_hyperpage_ranges(source: str) -> str:
     return ''.join(chars)
 
 
+_DECIMAL = r'[0-9]+(?:\.[0-9]+)?'
+_SI_SYMBOL = r'(?:kg|mg|g|km|cm|mm|m|ms|s|GHz|MHz|kHz|Hz|mV|V|mA|A|kW|W|kJ|J|MPa|kPa|Pa|mol|mL|L|K)'
+# A single physical line break is whitespace in a TeX paragraph.
+_PROSE_SPACE = r'(?:[ \t~]*\n[ \t~]*|[ \t~]+)'
+_PROSE_MEASUREMENT = re.compile(
+    rf'(?<=[א-ת]){_PROSE_SPACE}(?:'
+    rf'(?P<quantity>(?P<number>[+-]?{_DECIMAL}|\\en\{{[+-]?{_DECIMAL}\}})'
+    rf'{_PROSE_SPACE}\\en\{{(?P<unit>{_SI_SYMBOL})\}})'
+    rf'|(?P<signed>[+-]{_DECIMAL}(?:\\%)?))'
+    rf'(?={_PROSE_SPACE}[א-ת]|[.,!?]?[ \t]*(?:\\par\b|$))', re.MULTILINE)
+_PROSE_ENVS = {'document', 'hebrew', 'english', 'hebrewprose', 'englishprose',
+               'otherlanguage', 'otherlanguage*', 'itemize', 'enumerate', 'description',
+               'quote', 'quotation', 'studyexercise', 'studysolution'}
+_PROSE_TOKENS = re.compile(
+    r'\\(?P<edge>begin|end)\s*\{(?P<env>[^{}]+)\}|\\(?:[A-Za-z@]+|[^\n])|\$\$?|\{|\[')
+
+
+class _MeasurementScope:
+    """Track plain, ungrouped prose at successive source offsets."""
+
+    def __init__(self, text, in_document):
+        self.text = text
+        self.tokens = _PROSE_TOKENS.finditer(text)
+        self.next = next(self.tokens, None)
+        self.skip_until = 0
+        self.environments = []
+        self.math_end = None
+        self.in_document = in_document
+
+    def allows(self, offset):
+        while self.next and self.next.start() < offset:
+            token = self.next
+            self.next = next(self.tokens, None)
+            if token.start() < self.skip_until:
+                continue
+            marker = token[0]
+            if marker == self.math_end:
+                self.math_end = None
+            elif self.math_end:
+                continue
+            elif marker in ('$', '$$', r'\(', r'\['):
+                self.math_end = {r'\(': r'\)', r'\[': r'\]'}.get(marker, marker)
+            elif token['edge']:
+                name = token['env']
+                if token['edge'] == 'begin':
+                    self.environments.append(name)
+                elif self.environments and self.environments[-1] == name:
+                    self.environments.pop()
+                if name == 'document':
+                    self.in_document = token['edge'] == 'begin'
+            elif marker in ('{', '['):
+                span = group(self.text, token.start(), marker, '}' if marker == '{' else ']')
+                if span:
+                    self.skip_until = span[1]
+        return (offset >= self.skip_until and self.math_end is None
+                and all(env in _PROSE_ENVS for env in self.environments))
+
+
+def _measurement_warnings(language):
+    if not getattr(language, 'plain_prose_entry', True):
+        return
+    scope = _MeasurementScope(language.text, language.entry_in_document)
+    for match in _PROSE_MEASUREMENT.finditer(language.text):
+        offset = match.start('quantity') if match['quantity'] else match.start('signed')
+        line, column = language.line_column(offset)
+        if not scope.allows(offset) or not scope.in_document or language.is_english(line, column):
+            continue
+        if match['quantity']:
+            number = match['number'].removeprefix(r'\en{').removesuffix('}')
+            original = ' '.join(match['quantity'].splitlines())
+            yield (line, 'RTL-DETACHED-UNIT',
+                   rf"{original} may display the unit first. Write \en{{{number}~{match['unit']}}}.")
+        else:
+            yield (line, 'RTL-SIGNED-NUMBER',
+                   rf"{match['signed']} may display the sign on the right. Write \en{{{match['signed']}}}.")
+
+
 def scan_file(path: str, extra_ltr_aliases=frozenset(),
               extra_list_aliases=frozenset(), active_capabilities=frozenset(),
-              active_language=None, *, language_context=None):
+              active_language=None, *, language_context=None, warnings=None):
     issues = []
     try:
         # v3.71: NOT .splitlines() — Python also splits on U+2028/U+2029/U+0085,
@@ -1834,6 +1911,8 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
     english_inline_ranges = _english_inline_ranges(lines)
     native_hyperpage_dash_lines = _mask_native_hyperpage_ranges('\n'.join(lines)).split('\n')
     language = language_context or LanguageContext('\n'.join(lines), active_language)
+    if warnings is not None:
+        warnings.update(_measurement_warnings(language))
     # Balanced entry bodies own their paragraph locale across source lines.
     # Mask only their arguments for the old short-inline tail check: a helper
     # elsewhere in an entry cannot immunize unrelated punctuation or prose.
@@ -3969,13 +4048,15 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
         return contexts, findings
     config = declared_config(raw)
 
-    def visit(dependency, entry_language, in_document):
+    def visit(dependency, entry_language, in_document, plain_prose=True):
         path = dependency.path.resolve()
         raw = path.read_text(encoding='utf-8')
         active.add(path)
         include_offsets = []
+        measurement_scope = None
 
         def include(offset, command, language, body):
+            nonlocal measurement_scope
             include_offsets.append(offset)
             try:
                 occurrence = dependency_occurrence_at(
@@ -3985,7 +4066,12 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
                 child = occurrence.dependency
                 if child.path.resolve() in active:
                     raise ValueError('literal include cycle has no bounded language context')
-                child_context = visit(child, language, body)
+                # A child may be a table cell or an argument even when its
+                # inherited language is Hebrew and its own source reads as prose.
+                if measurement_scope is None:
+                    measurement_scope = _MeasurementScope(clean_language_source(raw), in_document)
+                child_context = visit(child, language, body,
+                                      plain_prose and measurement_scope.allows(offset))
             except (OSError, UnicodeDecodeError, ValueError) as error:
                 unresolved(path, raw, offset, f'\\{command}: {error}')
                 return None
@@ -4003,6 +4089,7 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
                                       document_config=config,
                                       include_callback=include,
                                       in_document=in_document)
+            context.plain_prose_entry = plain_prose
         finally:
             active.remove(path)
         contexts.setdefault(path, []).append(context)
@@ -4122,6 +4209,7 @@ def main(argv, *, resolve_includes=True):
             language_findings.setdefault(path, set()).update(issues)
     total = 0
     printed = set()
+    reported_warnings = set()
     for path in files:
         _scope = _alias_scope(path)
         _languages = scope_languages.get(_scope, set())
@@ -4131,12 +4219,18 @@ def main(argv, *, resolve_includes=True):
         resolved_path = Path(path).resolve()
         visits = language_contexts.get(resolved_path, [None])
         issues = set(language_findings.pop(resolved_path, ()))
+        warnings = set()
         for context in visits:
             issues.update(scan_file(path,
                                     frozenset(scope_ltr.get(_scope, ())),
                                     frozenset(scope_list.get(_scope, ())),
                                     frozenset(scope_caps.get(_scope, ())),
-                                    _language, language_context=context))
+                                    _language, language_context=context, warnings=warnings))
+        for n, kind, text in sorted(warnings):
+            key = (resolved_path, n, kind, text)
+            if key not in reported_warnings:
+                print(f"{path}:{n}: WARN [{kind}] {text}")
+                reported_warnings.add(key)
         for n, kind, text in sorted(issues):
             key = (resolved_path, n, kind, text)
             if key in printed:
@@ -4345,6 +4439,9 @@ def main(argv, *, resolve_includes=True):
         print("                        \\text{} renders REVERSED. Make the label ONE unit:")
         print("                        \\text{\\h{(תעלה רחבה)}}, not \\en{(}עברית\\en{)}.")
         return 1
+    if reported_warnings:
+        print(f"No blocking bidi findings. {len(reported_warnings)} advisory warning(s).")
+        return 0
     print("\u2713 clean: no Latin-in-\\h-in-TikZ, quotes, code-next-to-math, split-$,")
     print("  Latin-before-paren, raw \\h/\\en or mirrored-parens in math,")
     print("  unbalanced axis, or unwrapped heading math.")

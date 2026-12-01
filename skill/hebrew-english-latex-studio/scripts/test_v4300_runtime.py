@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 # Original project code; scope and terms: ../LICENSING.md.
-"""Real-engine source fidelity for twelve technical symbols in LTR listings.
+"""Real-engine source fidelity for technical symbols in LTR listings.
 
 Retain sources/PDFs/logs outside the skill using HLLPDF_430_EVIDENCE_DIR.
 Geometry/glyph assertions and renderer replay are not visual certification.
@@ -23,7 +23,7 @@ from font_paths import font_dir
 from listing_text_probe import probe
 from render_review import render, verify
 ROOT=Path(__file__).resolve().parent.parent
-SYMBOLS='–—…←→↔⇒−∞≠≤≥'
+SYMBOLS='–—…←→↔⇒−∞≠≤≥≈'
 PATCH_RE=r'\n% <hllpdf:listing-technical-symbols>\n.*?% </hllpdf:listing-technical-symbols>'
 STYLES=('asm','cstyle','pystyle','htmlstyle')
 SAMPLES=[
@@ -33,6 +33,7 @@ SAMPLES=[
  'g = "left⇒right"; h = "left−right"',
  'i = "left∞right"; j = "left≠right"',
  'k = "left≤right"; m = "left≥right"',
+ 'n = "foo≈bar" # alpha≈beta',
  '# alpha–beta; alpha—beta; alpha…beta',
  '# alpha←beta; alpha→beta; alpha↔beta; alpha⇒beta',
  '# alpha−beta; alpha∞beta; alpha≠beta; alpha≤beta; alpha≥beta',
@@ -93,7 +94,7 @@ class TechnicalSymbolRuntime(unittest.TestCase):
         cls.compile('explicit-literate',document(listing(SAMPLES),extra=extra),
                     [line.translate(str.maketrans(mappings)) for line in SAMPLES])
         inline=['left–right','left—right','left…right','left←right','left→right','left↔right',
-                'left⇒right','left−right','left∞right','left≠right','left≤right','left≥right']
+                'left⇒right','left−right','left∞right','left≠right','left≤right','left≥right','left≈right']
         body='\\begin{englishprose}\n'
         body+='\n\n'.join('\\lstinline[style=pystyle]|'+x+'|' if i%2==0 else '\\lstinline[style=pystyle]{'+x+'}' for i,x in enumerate(inline))
         body+='\n\\end{englishprose}\n\\begin{asmblock}\n\\lstinputlisting[style=pystyle,breaklines=true]{external.txt}\n\\end{asmblock}\n'
@@ -156,6 +157,8 @@ class TechnicalSymbolRuntime(unittest.TestCase):
         self.assertIsNotNone(r['first_mismatch'])
         self.assertIn('–leftright',r['actual'])
         self.assertIn('left–right',r['expected'])
+        self.assertIn('"≈foobar"',r['actual'])
+        self.assertIn('"foo≈bar"',self.results['matrix-reader']['actual'])
 
     def test_03_explicit_literate_mapping_and_extendedchars_are_preserved(self):
         for name in ('extended-false','explicit-literate'):

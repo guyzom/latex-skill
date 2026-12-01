@@ -50,6 +50,103 @@ class LanguageContextTests(unittest.TestCase):
                 self.assertEqual(config.main, main)
                 self.assertEqual(config.profile, profile)
 
+    def test_hebrew_prose_measurements_warn_without_failing_the_cli(self):
+        source = declared('english-with-hebrew') + r'''
+\begin{document}
+\begin{hebrewprose}
+נמדד ערך -12.5\% בבדיקה.
+נמדד שינוי +7.25 היום.
+המשקל היה 20~\en{kg} במדידה.
+המשקל היה \en{20}~\en{kg} במדידה.
+נמדד ערך $-12.5$ בבדיקה.
+נמדד שינוי \en{+7.25} היום.
+המשקל היה \en{20~kg} במדידה.
+הערכים היו 20\% היום, בשעה 3:45 נמדד שבר 3/4 בבדיקה.
+\end{hebrewprose}
+\end{document}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'main.tex'
+            path.write_text(source, encoding='utf-8')
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(bidi.main(['checker', str(path)]), 0)
+            self.assertEqual(output.getvalue().count('WARN [RTL-SIGNED-NUMBER]'), 2)
+            self.assertEqual(output.getvalue().count('WARN [RTL-DETACHED-UNIT]'), 2)
+            self.assertIn(r'\en{20~kg}', output.getvalue())
+            self.assertIn('No blocking bidi findings.', output.getvalue())
+
+            path.write_text(source.replace(r'\end{hebrewprose}',
+                                           'טווח 2020–2023 בשנים.\n' + r'\end{hebrewprose}'),
+                            encoding='utf-8')
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(bidi.main(['checker', str(path)]), 1)
+            self.assertIn('WARN [RTL-SIGNED-NUMBER]', output.getvalue())
+            self.assertIn('[RANGE-SEP-BETWEEN-DIGITS]', output.getvalue())
+            self.assertIn('1 issue(s) found.', output.getvalue())
+
+    def test_numeric_warnings_exclude_nonprose_and_follow_include_callsite(self):
+        source = declared('hebrew') + r'''
+\def\header{נמדד ערך -1 בבדיקה.}
+\begin{document}
+\newcommand{\sample}{נמדד ערך -2 בבדיקה.}
+\unknown[title={נמדד ערך -3 בבדיקה.}]
+\code{נמדד ערך -4 בבדיקה.}
+\verb|נמדד ערך -5 בבדיקה.|
+% נמדד ערך -6 בבדיקה.
+\[ \text{נמדד ערך -7 בבדיקה.} \]
+\begin{englishprose}
+נמדד ערך -8 בבדיקה.
+\end{englishprose}
+\begin{tabular}{l}
+נמדד ערך -9 בבדיקה. \\
+\input{cell}
+\end{tabular}
+\input{body}
+\end{document}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'main.tex').write_text(source, encoding='utf-8')
+            (root / 'cell.tex').write_text('נמדד ערך -10 בבדיקה.', encoding='utf-8')
+            (root / 'body.tex').write_text('נמדד ערך -11 בבדיקה.', encoding='utf-8')
+            output = io.StringIO()
+            with redirect_stdout(output):
+                bidi.main(['checker', *(str(root / name) for name in ('main.tex', 'cell.tex', 'body.tex'))])
+            warnings = [line for line in output.getvalue().splitlines() if ': WARN ' in line]
+            self.assertEqual(len(warnings), 1, warnings)
+            self.assertIn('body.tex:1: WARN [RTL-SIGNED-NUMBER] -11', warnings[0])
+
+    def test_study_body_measurements_across_soft_line_breaks(self):
+        source = declared('hebrew') + r'''
+\begin{document}
+\begin{studyexercise}[id={A.1}]{mass}{נתון ערך -1 בכותרת}
+המשקל שנמדד היה 20
+  \en{kg} לפני האידוי.
+\end{studyexercise}
+\begin{studysolution}{mass}
+השינוי שהתקבל היה
+  -7.25
+  ביחס למדידה הראשונה.
+המסה היתה 20\par
+\en{kg} היום.
+ערך שנמדד
+
+-13 בדוגמה נפרדת.
+\end{studysolution}
+\end{document}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'main.tex'
+            path.write_text(source, encoding='utf-8')
+            warnings = set()
+            bidi.scan_file(str(path), warnings=warnings)
+            observed = {(source.splitlines()[line - 1].strip(), kind)
+                        for line, kind, _ in warnings}
+            self.assertEqual(observed, {('המשקל שנמדד היה 20', 'RTL-DETACHED-UNIT'),
+                                        ('-7.25', 'RTL-SIGNED-NUMBER')})
+
     def test_legacy_default(self):
         self.assertEqual(declared_config('Text').main, 'hebrew')
         self.assertIn('QUOTES', self.flags("\\en{``quoted''}"))
