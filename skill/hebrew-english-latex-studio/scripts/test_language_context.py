@@ -173,6 +173,106 @@ class LanguageContextTests(unittest.TestCase):
                   + r'\texttt{A}$=1$ \en{A}, \en{B} \en{label}$=2$')
         self.assertEqual(self.flags(source), set())
 
+    def test_decorated_and_text_dash_ranges_in_hebrew(self):
+        flag = 'RANGE-SEP-BETWEEN-DIGITS'
+        forms = [r'12\%–25\%', r'2.5\%~—~7.5\%', r'12\% - 25\%', r'\$12.50–\$25.50',
+                 r'\$12-\$25', r'\$12/\$25', '12₪–25₪', '₪12-₪25',
+                 r'12\textendash{}14', r'12\textendash 14', r'12\textendash14',
+                 r'12\textemdash{}14', '12\\textendash{}\n14']
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + ' בספר.'))
+                self.assertNotIn(flag, self.flags(declared() + 'See ' + form + ' here.'))
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
+
+        for form in [r'12\%-25\%', r'12\%/25\%', r'\$12-25', '2020/2021', '5-10',
+                     r'12\textendashes{}14', r'$12\% - 25\%$', r'\(12\textendash{}14\)',
+                     r'\code{example {12\%–25\%}}', r'\verb|12\textendash{}14|',
+                     r'\url{example/12\%–25\%}', r'\path{Release 12\%–25\%}',
+                     r'\path|Release 12\%–25\%|',
+                     r'\url|example/12\%–25\%|', r'\label{figure:12\textendash{}14}',
+                     r'\newcommand{\sample}{12\%–25\%}', r'pp.~12\textendash{}14']:
+            with self.subTest(control=form):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
+        for literal in [r'\path|Release 12\%–25\%|', r'\url|price/$|']:
+            with self.subTest(prose_after_literal=literal):
+                self.assertIn(flag, self.flags(declared('hebrew') + literal + r' ואז 30\%–45\%.'))
+
+    def test_range_math_context_survives_paragraph_boundaries(self):
+        numeric, refs = 'RANGE-SEP-BETWEEN-DIGITS', 'REF-RANGE-REORDER'
+        expression = r'5 - 10, \ref{a}–\ref{b}'
+        boundaries = [r'\begin{tikzpicture}\draw (0,0)--(1,0);\end{tikzpicture}',
+                      '\\begin{comment}\n$ \\] is literal here\n\\end{comment}',
+                      '% an ordinary source comment']
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'formula.tex'
+            for boundary in boundaries:
+                for opening, closing in [(r'\[', r'\]'), (r'\(', r'\)'), ('$', '$'),
+                                         (r'\begin{equation}', r'\end{equation}')]:
+                    with self.subTest(boundary=boundary, opening=opening):
+                        # A path's literal dollar must not open math before the
+                        # real formula. The same ranges after the formula are prose.
+                        text = (declared('hebrew')
+                                + '\\begin{filecontents*}{sample.txt}\n$ 5 - 10\n\\end{filecontents*}\n'
+                                + r'\path|cost/$|' + '\n' + opening
+                                + '\n' + boundary + '\n' + expression + '\n' + closing
+                                + '\n' + 'בעברית ' + expression)
+                        path.write_text(text, encoding='utf-8')
+                        line = len(text.splitlines())
+                        actual = [(n, flag) for n, flag, _ in bidi.scan_file(str(path))
+                                  if flag in {numeric, refs}]
+                        self.assertEqual(actual, [(line, numeric), (line, refs)])
+
+    def test_page_ranges_follow_citation_postnote_direction(self):
+        flag = 'RANGE-SEP-BETWEEN-DIGITS'
+        page = r'12\textendash{}14'
+        for note in [r'\h{עמודים ' + page + '}', 'עמודים ' + page,
+                     r'\h{' + page + '}']:
+            with self.subTest(note=note):
+                self.assertIn(flag, self.flags(declared('hebrew') + r'ראו \cite[' + note + ']{a}.'))
+        nested = r'\en{See \cite[\h{עמודים ' + page + '}]{a}.}'
+        self.assertIn(flag, self.flags(declared('english-with-hebrew') + nested))
+        for note in [page, 'pp.~' + page, 'עמודים, pp.~' + page, page + ' עמודים',
+                     r'\h{עמודים \en{' + page + '}}', r'\h{עמודים \code{' + page + '}}']:
+            with self.subTest(note=note):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \cite[' + note + ']{a}.'))
+
+    def test_ref_sequences_with_nonbreaking_space_or_text_dash(self):
+        flag = 'REF-RANGE-REORDER'
+        forms = [r'\cite{a},~\cite{b}', r'\cite[p.~2]{a},~\cite[p.~3]{b}',
+                 r'\pageref{a},~\pageref{b}', r'\eqref{a}~\textendash{}~\eqref{b}',
+                 r'\ref*{a}\textemdash{}\ref*{b}', '\\cite{a},~\n\\cite{b}',
+                 '\\ref{a},\n\\ref{b}', '\\cite{a},~% comment\n  \\cite{b}']
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared() + 'See ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
+        for form in [r'\cite{a,b}', r'\cite{a},\cite{b}', r'\ref{a}/\ref{b}',
+                     r'\autoref{a},~\autoref{b}', r'\cite{a},\~\cite{b}',
+                     r'\code{\cite{a},~\cite{b}}', r'\lstinline|\ref{a},~\ref{b}|',
+                     r'\url|x/\cite{a},~\cite{b}|', r'$\ref{a},~\ref{b}$',
+                     '\\cite{a},% eaten newline\n    \\cite{b}', '\\ref{a},\n\n\\ref{b}']:
+            with self.subTest(control=form):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
+    def test_tikz_node_ref_ranges_preserve_legacy_scope(self):
+        reference = 'REF-RANGE-REORDER'
+        numeric = 'RANGE-SEP-BETWEEN-DIGITS'
+        nodes = [
+            (r'\node {\h{ראו \ref{1}–\ref{2}}};', {reference}),
+            (r'\node {$\text{ראו \ref{1}–\ref{2}}$};', {reference}),
+            (r'\node {\en{\ref{1}–\ref{2}}};', set()),
+            ('\\node {$x\n+ \\ref{1}–\\ref{2}$};', set()),
+            (r'\node {\code{\ref{1}–\ref{2}}};', set()),
+            (r'\node {\h{גילים 12–14}};', set()),
+        ]
+        for node, expected in nodes:
+            with self.subTest(node=node):
+                source = declared('hebrew') + '\\begin{tikzpicture}\n' + node + '\n\\end{tikzpicture}'
+                self.assertEqual(self.flags(source) & {reference, numeric}, expected)
+
     def test_english_across_lines_has_no_rtl_island_rule(self):
         source = declared() + '\\en{A},\n\\en{B}\n\\en{“two words”}\n'
         self.assertEqual(self.flags(source), set())

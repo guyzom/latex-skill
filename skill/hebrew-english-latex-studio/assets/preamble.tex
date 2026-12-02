@@ -1581,6 +1581,22 @@
 % Confined to \Url's group — inline-math atomicity (TYP-7) is untouched.
 \mathchardef\UrlBreakPenalty=200
 \mathchardef\UrlBigBreakPenalty=100
+% A space in a filename is significant. Apply url.sty's obeyspaces handling
+% inside its \path group, including when \urldef saves the verbatim argument.
+\makeatletter
+\ifx\Url@ObeySp\@empty
+  \begingroup
+  \lccode43=32\relax % turn the ordinary + token into a catcode-12 space
+  \lowercase{\endgroup
+    \def\hllpdf@pathspaces{\Url@Edit\Url@String{ }{+}}}
+  % Match the stock typewriter path command; leave a custom \path alone.
+  \patchcmd{\path}{\urlstyle{tt}\Url}{%
+    \urlstyle{tt}%
+    \let\Url@ObeySp\hllpdf@pathspaces
+    \def\Url@space{\penalty\Url@sppen\ }%
+    \Url}{}{}
+\fi
+\makeatother
 \ifx\lakitmainlanguage\hllpdfenglish
   \hypersetup{pdflang=en}
 \else
@@ -1614,6 +1630,49 @@
 \def\@cite#1#2{\babelsublr{[{#1\if@tempswa , #2\fi}]}}
 \makeatother
 
+% A title used by \nameref belongs to the language of its heading. Keep the
+% native label fields plain for bookmarks and expandable lookups, and record
+% the locale separately so forward references work as well as backward ones.
+\makeatletter
+\AddToHook{cmd/NR@gettitle/after}{%
+  \edef\HEB@titlelanguage{\languagename}%
+  \let\HEB@capturedtitle\@currentlabelname}
+\newcommand*{\hllheadinglanguage}[2]{%
+  \expandafter\gdef\csname HEB@titlelang@#1\endcsname{#2}}
+\ExplSyntaxOn
+\cs_new_protected:Npn \HEB@recordheading #1
+  {
+    \regex_match:nnT
+      {\A (part|chapter|appendix|section|subsection|subsubsection|paragraph|subparagraph) \*? \.} {#1}
+      {\protected@write\@auxout{}{\string\hllheadinglanguage{\label@name}{\HEB@titlelanguage}}}
+  }
+\AddToHook{cmd/label@hook/before}
+  {
+    % A custom list item can use a section* anchor but supply its own name.
+    \ifdefined\HEB@capturedtitle
+      \ifx\@currentlabelname\HEB@capturedtitle
+        \exp_args:Ne \HEB@recordheading {\@currentHref}
+      \fi
+    \fi
+  }
+\ExplSyntaxOff
+\newcommand*{\HEB@namedheading}[2]{%
+  \ifcsname HEB@titlelang@#2\endcsname
+    \edef\HEB@origin{\csname HEB@titlelang@#2\endcsname}%
+    \iflanguage{\HEB@origin}{#1{#2}}{%
+      \ifmmode\text{\foreignlanguage{\HEB@origin}{#1{#2}}}%
+      \else\foreignlanguage{\HEB@origin}{#1{#2}}\fi}%
+  \else #1{#2}\fi}
+\AddToHook{begindocument/end}{%
+  \if@filesw
+    \immediate\write\@mainaux{\string\providecommand\string\hllheadinglanguage[2]{}}%
+  \fi
+  \NewCommandCopy{\HEB@nativenameref}{\nameref}%
+  \RenewDocumentCommand\nameref{sm}{%
+    \IfBooleanTF{#1}{\HEB@namedheading{\HEB@nativenameref*}{#2}}%
+                    {\HEB@namedheading{\HEB@nativenameref}{#2}}}}
+\makeatother
+
 % v4.11.0: a reference inside align's \text inherited HEBdisptag=true,
 % so its enclosing hbox mirrored the brackets despite a clean compile.
 % Isolate the complete printed reference without selecting a Babel language.
@@ -1632,6 +1691,59 @@
 \NewCommandCopy{\HEB@nativeMTeqref}{\MT_extended_eqref:n}
 \cs_set_protected:Npn \MT_extended_eqref:n #1
   {\HEB@eqrefisolate{\HEB@nativeMTeqref{#1}}}
+
+% A native \ref can print 2-A.14 as A.14-2 in Hebrew, and a list
+% reference such as 12(a)i loses the order of its parent and child.
+% Format only the number field for this call. Hyperref still constructs
+% the link, localizes the \autoref prefix and handles starred references.
+\regex_const:Nn \c__hllpdf_native_number_target_regex { \A (AMS|equation|Item) \. }
+% AMS may enclose a literal tag in an extra group in the aux file.
+\regex_const:Nn \c__hllpdf_native_compound_number_regex
+  { \A \{? [A-Za-z0-9]* [().:/+\-] [A-Za-z0-9().:/+\-]* \}? \Z }
+% An explicit inline formula is one LTR part of a tag such as $\alpha$-2.
+% Recognize variables, symbol commands, operators and simple scripts. Braced
+% text/macro arguments and words outside the tag grammar keep native handling.
+\regex_const:Nn \c__hllpdf_native_math_part_regex
+  {
+    ( \$ | \\ \( )
+    ( \\ [A-Za-z]+ \s* | [A-Za-z0-9=().:/+*\-] | [_\^] (\{[A-Za-z0-9]+\}|[A-Za-z0-9]) )+
+    ( \$ | \\ \) )
+  }
+\tl_new:N \l__hllpdf_native_number_shape_tl
+\cs_new_protected:Npn \__hllpdf_native_number:n #1
+  { \mode_if_math:TF {#1} {\babelsublr{#1}} }
+\cs_new_protected:Npn \__hllpdf_native_number_field:w #1#2\q_stop #3
+  {
+    \tl_set:Nx \l__hllpdf_native_number_shape_tl {\tl_to_str:n {#1}}
+    \regex_replace_all:NnN \c__hllpdf_native_math_part_regex {M} \l__hllpdf_native_number_shape_tl
+    \exp_args:NNV \regex_match:NnT \c__hllpdf_native_compound_number_regex
+      \l__hllpdf_native_number_shape_tl
+      {\cs_set:cpn {r@#3} {{\__hllpdf_native_number:n {#1}}#2}}
+  }
+\cs_new_protected:Npn \__hllpdf_native_number_ref:Nnn #1#2#3
+  {
+    \group_begin:
+      \iflanguage{hebrew}
+        {
+          \exp_args:NNe \regex_match:NnT \c__hllpdf_native_number_target_regex
+            {\getrefbykeydefault{#3}{anchor}{}}
+            {
+              \tl_if_empty:eT {\getrefbykeydefault{#3}{url}{}}
+                {\exp_last_unbraced:Nv \__hllpdf_native_number_field:w {r@#3}\q_stop {#3}}
+            }
+        }{}
+      \IfBooleanTF{#2}{#1*}{#1}{#3}
+    \group_end:
+  }
+\AddToHook{begindocument/end}
+  {
+    \NewCommandCopy \__hllpdf_original_ref \ref
+    \NewCommandCopy \__hllpdf_original_autoref \autoref
+    \RenewDocumentCommand \ref {sm}
+      {\__hllpdf_native_number_ref:Nnn \__hllpdf_original_ref {#1}{#2}}
+    \RenewDocumentCommand \autoref {sm}
+      {\__hllpdf_native_number_ref:Nnn \__hllpdf_original_autoref {#1}{#2}}
+  }
 \ExplSyntaxOff
 \makeatother
 
