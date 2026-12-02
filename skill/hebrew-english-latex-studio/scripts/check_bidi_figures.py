@@ -678,6 +678,16 @@ HEB_DHYPHEN_PAT = re.compile(
 # digit required on BOTH sides, so TikZ path ops ('(a) -- (b)', '--cycle', '--++')
 # never match.
 LAT_DHYPHEN_PAT = re.compile(r'[0-9A-Za-z]-{2,3}[0-9A-Za-z]')
+# v3.57 RANGE-SEP-BETWEEN-DIGITS — a range separator between TWO NUMBERS reverses
+# them under the RTL base: `2020–2023` renders "2023–2020", `15–17` -> "17–15"
+# (glyph-geometry verified). For plain numbers the measured separators are:
+#   (a) the DASH CLASS – — ־ , regardless of spacing;
+#   (b) ASCII - or / WITH A SPACE on either side (`5 - 10` -> "10-5",
+#       `2020 / 2021` -> "2021/2020"). Unspaced `5-10` and `2020/2021` keep
+#       their order: under Unicode bidi rule W4 the hyphen-minus (ES) or slash
+#       (CS) between European digits takes the same EN type as the digits.
+# Requiring two numeric endpoints keeps Hebrew maqaf idioms (ה־21, כ־12,
+# בית־ספר) and year–word pairs such as `2020 — שנה` outside this rule.
 # TeX's nonbreaking space (~) also separates number runs. A control word
 # can be terminated by a digit, whitespace or an empty group.
 _RANGE_SPACE = r'[\s~]'
@@ -692,8 +702,14 @@ RANGE_SEP_PAT = re.compile(
     rf'{_RANGE_CURRENCY}?{_RANGE_NUMBER}(?:\\%|₪)?'
     rf'(?:{_RANGE_SEPARATOR}{_RANGE_CURRENCY}?|[-/]{_RANGE_CURRENCY})'
     rf'{_RANGE_NUMBER}(?:\\%|₪)?')
-# A comma between two separate number-producing commands reorders them
-# only with a following space. Native autoref/nameref include a word.
+# v3.57 REF-RANGE-REORDER — the same reversal for cross-reference ranges/lists:
+# \ref{a}–\ref{b} renders "1.2–1.1", \eqref{a}–\eqref{b} renders "(1.2)–(1.1)".
+# Measured separators include – — ־ -- --- and a comma followed by a space.
+# A bare slash and an unspaced comma keep the order. The numeric rule skips
+# \autoref and \nameref, which produce a localized label or an authored title.
+# v3.69: each \cite is its own LTR isolate. In Hebrew, `\cite{a}, \cite{b}`
+# displays "[2], [1]". A nonbreaking space after the comma has the same effect.
+# Use one \cite{a,b} or put both commands and their separator inside one \en{...}.
 _NUMBER_REF = r'\\(?:(?:eq|page)?ref\*?|cite)(?:\s*\[[^\]]*\])?\s*\{'
 REF_RANGE_PAT = re.compile(
     rf'{_NUMBER_REF}[^{{}}]*\}}{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE}))'
