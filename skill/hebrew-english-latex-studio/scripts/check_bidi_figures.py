@@ -705,11 +705,15 @@ RANGE_SEP_PAT = re.compile(
 # v3.57 REF-RANGE-REORDER — the same reversal for cross-reference ranges/lists:
 # \ref{a}–\ref{b} renders "1.2–1.1", \eqref{a}–\eqref{b} renders "(1.2)–(1.1)".
 # Measured separators include – — ־ -- --- and a comma followed by a space.
-# A bare slash and an unspaced comma keep the order. The numeric rule skips
-# \autoref and \nameref, which produce a localized label or an authored title.
-# v3.69: each \cite is its own LTR isolate. In Hebrew, `\cite{a}, \cite{b}`
-# displays "[2], [1]". A nonbreaking space after the comma has the same effect.
-# Use one \cite{a,b} or put both commands and their separator inside one \en{...}.
+# A bare slash and an unspaced comma keep the order. \autoref adds a local
+# category name to each number (e.g. סעיף 1.1). \nameref prints an authored
+# title. Both commands are deliberately excluded from _NUMBER_REF.
+# v3.69: \cite added. Each \cite is its own LTR isolate (the v3.54 \@cite
+# wrap), so `\cite{a}–\cite{c}` lays out RIGHT-TO-LEFT — measured `[3]–[1]`,
+# the exact visual of BIDI-45's reversed \eqref range; `\cite{a}, \cite{b}`
+# shows `[2], [1]`. A nonbreaking space after the comma has the same effect.
+# Use one \cite{a,b,c} for a list ([1, 2, 3]) or \en{\cite{a}–\cite{c}}
+# for a range ([1]–[3]). Both forms preserve the authored order in the PDF.
 _NUMBER_REF = r'\\(?:(?:eq|page)?ref\*?|cite)(?:\s*\[[^\]]*\])?\s*\{'
 REF_RANGE_PAT = re.compile(
     rf'{_NUMBER_REF}[^{{}}]*\}}{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE}))'
@@ -1876,8 +1880,11 @@ def _range_paragraph(parts, starts, originals):
     return ''.join(text), offsets
 
 
-def _range_source(paragraph, language):
-    """Mask non-prose arguments and locate native citations' LTR postnotes."""
+def _range_source(paragraph, language=None):
+    """Mask non-prose arguments and, when requested, resolve citation postnotes."""
+    # Real MIPS operands such as \codeline{lw \$t1, -4(\$t0)} and literal
+    # arithmetic such as \codeline{Tag = 5 - 1 - 2 = 2} triggered false
+    # range warnings. Keep their contents opaque alongside code and URLs.
     chars, notes = list(paragraph), []
     for command in COMMAND.finditer(paragraph):
         if chars[command.start()] == '\0':
@@ -1893,9 +1900,10 @@ def _range_source(paragraph, language):
                 option = group(paragraph, pos, '[', ']')
                 if option:
                     first, pos = option
-                    context = LanguageContext(paragraph[first:pos - 1], entry_language='english',
-                                              document_config=language.config)
-                    notes.append((first, pos - 1, context))
+                    if language is not None:
+                        context = LanguageContext(paragraph[first:pos - 1], entry_language='english',
+                                                  document_config=language.config)
+                        notes.append((first, pos - 1, context))
             elif paragraph[pos:pos + 1] == '*':
                 pos += 1
             arg = group(paragraph, pos)
@@ -2089,6 +2097,12 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
             ['itemize', 'enumerate', 'description', 'list']
             + sorted(re.escape(a) for a in list_alias)) + r')\}')
     mstate = {'display': False, 'env': 0, 'inline': False, 'paren': False}  # cross-line math state
+    # Paragraph boundaries at figures and literal blocks can occur inside a
+    # formula. Carry the range rules' math state across the file; keep dollar
+    # signs printed inside code, URLs and paths opaque to this state machine.
+    range_source, _ = _range_source(language.text)
+    range_state = mstate.copy()
+    range_math_lines = [None] * len(lines)
     text_carry = 0        # open \text{}/\mbox{} depth carried across lines (v3.23.7)
     code_carry = 0        # v3.33: open \code/\texttt group brace depth carried
                           # across lines — its content is token text (backticks in
@@ -2364,6 +2378,12 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
 
         # math mask for this line (advances cross-line block state)
         mask, mstate = math_mask(code, mstate)
+        start = language.starts[n - 1]
+        range_line = range_source[start:start + len(code)]
+        # A comment-only source line does not end an inline formula.
+        if range_line.strip() or not line.strip():
+            range_mask, range_state = math_mask(range_line, range_state)
+            range_math_lines[n - 1] = bytes(range_mask)
         # v3.23.7: cross-line \text{} state — a blank line self-heals unbalanced
         # braces (TeX itself errors on a blank line inside \text), like math_mask.
         if not code.strip():
@@ -3010,7 +3030,7 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
         # Figure bodies are boundaries for the paragraph pass. Keep the
         # original same-line reference check in typeset TikZ node labels.
         if in_tikz and not in_english_block and REF_RANGE_PAT.search(code_nc):
-            figure_refs, _ = _range_source(code_nc, language)
+            figure_refs, _ = _range_source(code_nc)
             for match in REF_RANGE_PAT.finditer(figure_refs):
                 if _textmode(match.start()) and _rtl(match.start()):
                     issues.append((n, 'REF-RANGE-REORDER', code_nc[match.start():match.end()][:56]))
@@ -3651,13 +3671,14 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
         if _cd < 0:
             _cd = 0
     issues.extend(_paragraph_pass(nc_lines, tikz_flags, hard_breaks,
-                                  center_flags, language, lines))
+                                  center_flags, language, lines, range_math_lines))
     issues.extend(_display_prose_pass(nc_lines))
     issues.sort(key=lambda t: t[0])
     return issues
 
 
-def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, source_lines):
+def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, source_lines,
+                    range_math_lines):
     """(v3.29) The recurring line-scanner failure class, closed at the root for
     the ADJACENCY rules: a TeX paragraph is ONE logical unit (a source newline
     is just a space), so \\en{A},<newline>\\en{B} renders exactly as broken as
@@ -3665,11 +3686,10 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, s
     miss (proven by render: 26 cross-line instances shipped in 8 lakits, one of
     them meaning-inverting). Each paragraph (blank-line-delimited, comment-
     stripped, verbatim/tikz lines act as boundaries) is re-joined with spaces
-    and re-scanned with the same patterns and guards as the per-line pass;
-    matches that sit entirely inside ONE source line are skipped (the per-line
-    pass owns them), so nothing is double-reported. Paragraphs are math-closed
-    (a blank line inside math is a TeX error), so a fresh math mask per
-    paragraph is sound."""
+    and re-scanned for adjacency across source lines. The line pass already
+    reports same-line adjacency. The prose range checks below handle both
+    same-line and cross-line matches. TikZ references are checked separately
+    in the line pass."""
     out = []
     # build paragraphs: runs of consecutive non-blank, non-tikz lines.
     # v3.31: only a REAL blank/verbatim line (hard_breaks) or tikz ends a
@@ -3729,13 +3749,21 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, s
         text_spans += [(t.start(), t.end()) for t in
                        re.finditer(r'frametitle=\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}', joined)]
 
-        # One pass owns range diagnostics on both a single source line and
-        # across the soft line breaks of a TeX paragraph.
+        # v3.57: RANGE-SEP-BETWEEN-DIGITS and REF-RANGE-REORDER cover the
+        # same measured defect. Both endpoints can print correctly while their
+        # order on the page reverses: 2020–2023 becomes 2023–2020, and
+        # \eqref{a}–\eqref{b} can print (1.2)–(1.1) with intact parentheses.
+        # The charset gate accepts the dash. The PDF's mirrored-parenthesis
+        # check looks for )N(. Neither detects two complete endpoints swapping.
+        # Replacing -- with an en dash alone can therefore still reverse them.
+        # A single \en{...} around both endpoints and the separator fixes the
+        # order. The language check below exempts that complete LTR span.
+        # A soft source newline can fall on either side of the separator,
+        # so the same prose check handles single-line and split-line ranges.
         if RANGE_SEP_PAT.search(joined) or REF_RANGE_PAT.search(joined):
             originals = [source_lines[i] for i in idxs]
             prose, offsets = _range_paragraph(joined_parts, starts, originals)
             ranges, notes = _range_source(prose, language)
-            range_math, _ = math_mask(ranges, {'display': False, 'env': 0})
             text_boxes = [group(ranges, m.end()) for m in
                           re.finditer(r'\\(?:text|mbox)\b', ranges)]
             for pattern, kind in ((RANGE_SEP_PAT, 'RANGE-SEP-BETWEEN-DIGITS'),
@@ -3744,12 +3772,14 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, s
                 for match in pattern.finditer(ranges):
                     pos = match.start()
                     start = offsets[pos]
-                    line = idxs[line_of(start)] + 1
-                    if line in reported or not _rtl_at(start):
+                    part = line_of(start)
+                    line = idxs[part] + 1
+                    if line in reported or range_math_lines[line - 1] is None or not _rtl_at(start):
                         continue
                     if pattern is REF_RANGE_PAT and not _active_quote_command(ranges, pos):
                         continue
-                    if range_math[pos] and not any(g and g[0] <= pos < g[1] - 1 for g in text_boxes):
+                    in_math = range_math_lines[line - 1][start - starts[part]]
+                    if in_math and not any(g and g[0] <= pos < g[1] - 1 for g in text_boxes):
                         continue
                     if pattern is RANGE_SEP_PAT and re.search(r'(?<![A-Za-z\\])pp?\.[\s~]*$', ranges[:pos]):
                         continue

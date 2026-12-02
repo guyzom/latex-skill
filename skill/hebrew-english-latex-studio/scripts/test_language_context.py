@@ -199,6 +199,31 @@ class LanguageContextTests(unittest.TestCase):
             with self.subTest(prose_after_literal=literal):
                 self.assertIn(flag, self.flags(declared('hebrew') + literal + r' ואז 30\%–45\%.'))
 
+    def test_range_math_context_survives_paragraph_boundaries(self):
+        numeric, refs = 'RANGE-SEP-BETWEEN-DIGITS', 'REF-RANGE-REORDER'
+        expression = r'5 - 10, \ref{a}–\ref{b}'
+        boundaries = [r'\begin{tikzpicture}\draw (0,0)--(1,0);\end{tikzpicture}',
+                      '\\begin{comment}\n$ \\] is literal here\n\\end{comment}',
+                      '% an ordinary source comment']
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'formula.tex'
+            for boundary in boundaries:
+                for opening, closing in [(r'\[', r'\]'), (r'\(', r'\)'), ('$', '$'),
+                                         (r'\begin{equation}', r'\end{equation}')]:
+                    with self.subTest(boundary=boundary, opening=opening):
+                        # A path's literal dollar must not open math before the
+                        # real formula. The same ranges after the formula are prose.
+                        text = (declared('hebrew')
+                                + '\\begin{filecontents*}{sample.txt}\n$ 5 - 10\n\\end{filecontents*}\n'
+                                + r'\path|cost/$|' + '\n' + opening
+                                + '\n' + boundary + '\n' + expression + '\n' + closing
+                                + '\n' + 'בעברית ' + expression)
+                        path.write_text(text, encoding='utf-8')
+                        line = len(text.splitlines())
+                        actual = [(n, flag) for n, flag, _ in bidi.scan_file(str(path))
+                                  if flag in {numeric, refs}]
+                        self.assertEqual(actual, [(line, numeric), (line, refs)])
+
     def test_page_ranges_follow_citation_postnote_direction(self):
         flag = 'RANGE-SEP-BETWEEN-DIGITS'
         page = r'12\textendash{}14'
@@ -231,6 +256,22 @@ class LanguageContextTests(unittest.TestCase):
                      '\\cite{a},% eaten newline\n    \\cite{b}', '\\ref{a},\n\n\\ref{b}']:
             with self.subTest(control=form):
                 self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
+    def test_tikz_node_ref_ranges_preserve_legacy_scope(self):
+        reference = 'REF-RANGE-REORDER'
+        numeric = 'RANGE-SEP-BETWEEN-DIGITS'
+        nodes = [
+            (r'\node {\h{ראו \ref{1}–\ref{2}}};', {reference}),
+            (r'\node {$\text{ראו \ref{1}–\ref{2}}$};', {reference}),
+            (r'\node {\en{\ref{1}–\ref{2}}};', set()),
+            ('\\node {$x\n+ \\ref{1}–\\ref{2}$};', set()),
+            (r'\node {\code{\ref{1}–\ref{2}}};', set()),
+            (r'\node {\h{גילים 12–14}};', set()),
+        ]
+        for node, expected in nodes:
+            with self.subTest(node=node):
+                source = declared('hebrew') + '\\begin{tikzpicture}\n' + node + '\n\\end{tikzpicture}'
+                self.assertEqual(self.flags(source) & {reference, numeric}, expected)
 
     def test_english_across_lines_has_no_rtl_island_rule(self):
         source = declared() + '\\en{A},\n\\en{B}\n\\en{“two words”}\n'
