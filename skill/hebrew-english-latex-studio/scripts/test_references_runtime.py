@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 import fitz
 from font_paths import font_dir
 from check_pdf_render import _visible_parenthesis_overrides, mirrored_paren_digits
+from test_language_runtime import paragraph_glyph_lines
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -200,6 +201,106 @@ class ReferenceRuntimeTests(unittest.TestCase):
         source=HEADER+BODY.replace(r'\setcounter{equation}{11}',r'\setcounter{equation}{11}\renewcommand{\theequation}{A.\arabic{equation}}')
         p=self.compile('alphanumeric',source)
         self.check_references(p,'(A.12)')
+
+    def test_native_cross_language_references_and_verbatim_paths(self):
+        source = HEADER + r'''\urldef\SavedPath\path{Saved  File/More Notes.md}
+\begin{document}
+\begin{englishprose}
+\section{What changed?}\label{question}
+\section{2-A.14 release notes}\label{release}
+\end{englishprose}
+\section{מה השתנה?}\label{hebrew}
+\begin{equation*}\tag{2-A.14}\label{first}E=mc^2\end{equation*}
+\begin{equation*}\tag{A.14-2}\label{second}F=ma\end{equation*}
+\begin{equation*}\tag{$\alpha$-2}\label{greek}a=2\end{equation*}
+\begin{equation*}\tag{1/\(\beta\)}\label{ratio}b=3\end{equation*}
+\begin{enumerate}[start=12]\item ראשון
+  \begin{enumerate}\item שני
+    \begin{enumerate}\item\label{nested} שלישי\end{enumerate}
+  \end{enumerate}
+\end{enumerate}
+\clearpage
+'''
+        # Expected text is physical left-to-right glyph order. Read the actual
+        # hyperlink anchor for each label from TeX; names vary by hyperref version.
+        hebrew = [
+            ('TagOne', 'ref', 'first', '2-A.14'),
+            ('TagTwo', 'ref', 'second', 'A.14-2'),
+            ('MathTag', 'ref', 'greek', 'α-2'),
+            ('MathEq', 'eqref', 'greek', '(α-2)'),
+            ('MathRatio', 'ref', 'ratio', '1/β'),
+            ('StarTag', 'ref*', 'first', '2-A.14'),
+            ('Nested', 'ref', 'nested', '12(a)i'),
+            ('AutoItem', 'autoref', 'nested', '12(a)iףיעס'),
+            ('StarItem', 'autoref*', 'nested', '12(a)iףיעס'),
+            ('Heading', 'nameref', 'question', 'What changed?'),
+            ('StarTitle', 'nameref*', 'release', '2-A.14 release notes'),
+        ]
+        english = [
+            ('PlainTag', 'ref', 'first', '2-A.14'),
+            ('PlainGreek', 'ref', 'greek', 'α-2'),
+            ('PlainRatio', 'ref', 'ratio', '1/β'),
+            ('PlainItem', 'autoref', 'nested', 'item 12(a)i'),
+            ('PlainTitle', 'nameref', 'release', '2-A.14 release notes'),
+            ('LocalTitle', 'nameref', 'hebrew', '?הנתשה המ'),
+        ]
+        for rows, locale, prefix in [(hebrew, 'hebrew', 'ראו'), (english, 'english', 'See')]:
+            source += fr'\begin{{{locale}prose}}' + '\n'
+            for marker, command, key, _ in rows:
+                source += fr'\noindent\en{{{marker}}} {prefix} \{command}{{{key}}}\par' + '\n'
+            source += fr'\end{{{locale}prose}}' + '\n'
+        keys = {key for _, _, key, _ in hebrew + english}
+        for key in sorted(keys):
+            source += fr'\typeout{{REF-TARGET {key}=\getrefbykeydefault{{{key}}}{{anchor}}{{missing}}}}' + '\n'
+        url = 'https://example.org/Release?part=a+b'
+        source += r'''\noindent הנתיב \path{Project Files/Release Notes.md}\par
+\noindent הנתיב \path{ProjectFiles/ReleaseNotes.md}\par
+\noindent הנתיב \SavedPath\par
+''' + fr'\url{{{url}}}\end{{document}}'
+        directory = self.compile('native-refs-and-paths', source)
+        targets = dict(re.findall(r'^REF-TARGET (\w+)=(\S+)', (directory/'main.log').read_text(), re.M))
+        self.assertEqual(set(targets), keys)
+        self.assertEqual(len(set(targets.values())), len(keys))
+        with fitz.open(directory/'main.pdf') as doc:
+            self.assertEqual(len(doc), 2)
+            self.assertEqual([title for _, title, _ in doc.get_toc()],
+                             ['What changed?', '2-A.14 release notes', 'מה השתנה?'])
+            page = doc[1]
+            links = page.get_links()
+            hebrew_markers = {row[0] for row in hebrew}
+            for marker, command, key, expected in hebrew + english:
+                with self.subTest(reference=marker):
+                    hit, = page.search_for(marker)
+                    row = fitz.Rect(0, hit.y0, page.rect.width, hit.y1)
+                    text = reference_string(page, {'from': row})
+                    prefix = 'ואר' if marker in hebrew_markers else 'See'
+                    self.assertEqual(text.replace(marker, '').replace(prefix, ''), expected.replace(' ', ''))
+                    row_links = [link for link in links if link['from'].intersects(row)]
+                    if command.endswith('*'):
+                        self.assertEqual(row_links, [])
+                    else:
+                        link, = row_links
+                        self.assertEqual((link.get('nameddest'), link.get('page')), (targets[key], 0))
+
+            self.assertEqual([link.get('uri') for link in links if 'uri' in link], [url])
+            # A PDF extractor may insert/remove whitespace or split spans at a
+            # double space. Measure the actual monospaced character advances.
+            paths = ['Project Files/Release Notes.md', 'ProjectFiles/ReleaseNotes.md',
+                     'Saved  File/More Notes.md', url]
+            mono_rows = []
+            for row in paragraph_glyph_lines(page, page.rect):
+                mono = sorted((ch for ch in row if 'Mono' in ch['font']), key=lambda ch: ch['box'].x0)
+                if mono:
+                    mono_rows.append(mono)
+            self.assertEqual(len(mono_rows), len(paths))
+            for glyphs, path in zip(mono_rows, paths):
+                with self.subTest(path=path):
+                    self.assertEqual(''.join(ch['char'] for ch in glyphs), path.replace(' ', ''))
+                    start = glyphs[0]['origin'][0]
+                    advance = glyphs[1]['origin'][0] - start
+                    columns = [i for i, char in enumerate(path) if char != ' ']
+                    for ch, column in zip(glyphs, columns):
+                        self.assertAlmostEqual(ch['origin'][0] - start, column * advance, delta=0.2)
 
     def test_selective_numbering_manual_tags_and_switch_back(self):
         p=self.compile('selective',HEADER+SELECTIVE,passes=4)

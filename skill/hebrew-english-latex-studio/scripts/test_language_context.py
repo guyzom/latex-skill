@@ -173,6 +173,65 @@ class LanguageContextTests(unittest.TestCase):
                   + r'\texttt{A}$=1$ \en{A}, \en{B} \en{label}$=2$')
         self.assertEqual(self.flags(source), set())
 
+    def test_decorated_and_text_dash_ranges_in_hebrew(self):
+        flag = 'RANGE-SEP-BETWEEN-DIGITS'
+        forms = [r'12\%–25\%', r'2.5\%~—~7.5\%', r'12\% - 25\%', r'\$12.50–\$25.50',
+                 r'\$12-\$25', r'\$12/\$25', '12₪–25₪', '₪12-₪25',
+                 r'12\textendash{}14', r'12\textendash 14', r'12\textendash14',
+                 r'12\textemdash{}14', '12\\textendash{}\n14']
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + ' בספר.'))
+                self.assertNotIn(flag, self.flags(declared() + 'See ' + form + ' here.'))
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
+
+        for form in [r'12\%-25\%', r'12\%/25\%', r'\$12-25', '2020/2021', '5-10',
+                     r'12\textendashes{}14', r'$12\% - 25\%$', r'\(12\textendash{}14\)',
+                     r'\code{example {12\%–25\%}}', r'\verb|12\textendash{}14|',
+                     r'\url{example/12\%–25\%}', r'\path{Release 12\%–25\%}',
+                     r'\path|Release 12\%–25\%|',
+                     r'\url|example/12\%–25\%|', r'\label{figure:12\textendash{}14}',
+                     r'\newcommand{\sample}{12\%–25\%}', r'pp.~12\textendash{}14']:
+            with self.subTest(control=form):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
+        for literal in [r'\path|Release 12\%–25\%|', r'\url|price/$|']:
+            with self.subTest(prose_after_literal=literal):
+                self.assertIn(flag, self.flags(declared('hebrew') + literal + r' ואז 30\%–45\%.'))
+
+    def test_page_ranges_follow_citation_postnote_direction(self):
+        flag = 'RANGE-SEP-BETWEEN-DIGITS'
+        page = r'12\textendash{}14'
+        for note in [r'\h{עמודים ' + page + '}', 'עמודים ' + page,
+                     r'\h{' + page + '}']:
+            with self.subTest(note=note):
+                self.assertIn(flag, self.flags(declared('hebrew') + r'ראו \cite[' + note + ']{a}.'))
+        nested = r'\en{See \cite[\h{עמודים ' + page + '}]{a}.}'
+        self.assertIn(flag, self.flags(declared('english-with-hebrew') + nested))
+        for note in [page, 'pp.~' + page, 'עמודים, pp.~' + page, page + ' עמודים',
+                     r'\h{עמודים \en{' + page + '}}', r'\h{עמודים \code{' + page + '}}']:
+            with self.subTest(note=note):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \cite[' + note + ']{a}.'))
+
+    def test_ref_sequences_with_nonbreaking_space_or_text_dash(self):
+        flag = 'REF-RANGE-REORDER'
+        forms = [r'\cite{a},~\cite{b}', r'\cite[p.~2]{a},~\cite[p.~3]{b}',
+                 r'\pageref{a},~\pageref{b}', r'\eqref{a}~\textendash{}~\eqref{b}',
+                 r'\ref*{a}\textemdash{}\ref*{b}', '\\cite{a},~\n\\cite{b}',
+                 '\\ref{a},\n\\ref{b}', '\\cite{a},~% comment\n  \\cite{b}']
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared() + 'See ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
+        for form in [r'\cite{a,b}', r'\cite{a},\cite{b}', r'\ref{a}/\ref{b}',
+                     r'\autoref{a},~\autoref{b}', r'\cite{a},\~\cite{b}',
+                     r'\code{\cite{a},~\cite{b}}', r'\lstinline|\ref{a},~\ref{b}|',
+                     r'\url|x/\cite{a},~\cite{b}|', r'$\ref{a},~\ref{b}$',
+                     '\\cite{a},% eaten newline\n    \\cite{b}', '\\ref{a},\n\n\\ref{b}']:
+            with self.subTest(control=form):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
     def test_english_across_lines_has_no_rtl_island_rule(self):
         source = declared() + '\\en{A},\n\\en{B}\n\\en{“two words”}\n'
         self.assertEqual(self.flags(source), set())

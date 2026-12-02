@@ -616,7 +616,7 @@ if python3 scripts/test_environment_report.py >"$HARNESS_TMP/environment_report.
 else bad "environment-report unit controls failed"; tail -25 "$HARNESS_TMP/environment_report.log"; fi
 if [ "${FAST:-0}" != "1" ]; then
   if python3 scripts/test_references_runtime.py >"$HARNESS_TMP/references_runtime.log" 2>&1; then
-    ok "13 real-engine reference controls preserve glyphs, locales, targets and tag state"
+    ok "real-engine reference controls preserve glyph order, filename spaces, locales, targets and tag state"
   else bad "bilingual reference runtime controls failed"; tail -35 "$HARNESS_TMP/references_runtime.log"; fi
 fi
 

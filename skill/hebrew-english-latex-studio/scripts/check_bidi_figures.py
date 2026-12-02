@@ -165,7 +165,9 @@ from pathlib import Path
 import re
 import sys
 sys.dont_write_bytecode = True
-from heading_source import COMMAND, clean_source, group, inline_literal_end, label_findings
+from heading_source import (
+    COMMAND, clean_source, definition, group, inline_literal_end, label_findings, skip_space,
+)
 from language_context import LanguageContext, LanguageConfig, clean_language_source, declared_config
 from architecture_contract import (
     CAP_HIDE_SECTION_NUMBERING,
@@ -676,35 +678,26 @@ HEB_DHYPHEN_PAT = re.compile(
 # digit required on BOTH sides, so TikZ path ops ('(a) -- (b)', '--cycle', '--++')
 # never match.
 LAT_DHYPHEN_PAT = re.compile(r'[0-9A-Za-z]-{2,3}[0-9A-Za-z]')
-# v3.57 RANGE-SEP-BETWEEN-DIGITS — a range separator between TWO NUMBERS reverses
-# them under the RTL base: `2020–2023` renders "2023–2020", `15–17` -> "17–15"
-# (glyph-geometry verified). Two shapes, both measured:
-#   (a) the DASH CLASS – — ־ , regardless of spacing;
-#   (b) ASCII - or / WITH A SPACE on either side (`5 - 10` -> "10-5",
-#       `2020 / 2021` -> "2021/2020") — the unspaced `5-10` / `2020/2021` are
-#       CORRECT (UAX#9 W4 fuses a Common Separator between two EN runs).
-# A DIGIT is required on BOTH sides, which is what makes this 0-FP against the
-# everyday Hebrew maqaf idioms (ה־21, כ־12, בית־ספר: letter, not digit, on the
-# left) and against `2020 — שנה` (Hebrew, not a digit, on the right).
+# TeX's nonbreaking space (~) also separates number runs. A control word
+# can be terminated by a digit, whitespace or an empty group.
+_RANGE_SPACE = r'[\s~]'
+_RANGE_DASH = r'(?:[–—־]|\\text(?:en|em)dash(?![A-Za-z@])(?:\s*\{\})?)'
+_RANGE_NUMBER = r'[0-9]+(?:[.,:/][0-9]+)*'
+_RANGE_CURRENCY = r'(?:\\\$|₪)'
+_RANGE_SEPARATOR = (rf'(?:{_RANGE_SPACE}*{_RANGE_DASH}{_RANGE_SPACE}*'
+                    rf'|{_RANGE_SPACE}+[-/]{_RANGE_SPACE}*|[-/]{_RANGE_SPACE}+)')
+# Unspaced ASCII - and / keep plain numbers and percentages together, but
+# a currency prefix on the second amount interrupts that number run.
 RANGE_SEP_PAT = re.compile(
-    r'[0-9][0-9.,:/]*(?:\s?[\u2013\u2014\u05be]\s?|\s+[-/]\s*|\s*[-/]\s+)[0-9]')
-# v3.57 REF-RANGE-REORDER — the same reversal for cross-reference ranges/lists:
-# \ref{a}–\ref{b} renders "1.2–1.1", \eqref{a}–\eqref{b} renders "(1.2)–(1.1)".
-# Separator taxonomy measured in the v3.57 regression corpus: – — ־ -- --- and a comma
-# FOLLOWED BY A SPACE all reverse; a comma with NO space and a bare / are
-# CORRECT and must be exempt. \autoref/\nameref are exempt too — their Hebrew
-# category name anchors each unit (verified "סעיף 1.1 – סעיף 1.2"). The
-# alternation below cannot match inside \autoref/\nameref (after the backslash
-# it demands eq/page/nothing then literally `ref`).
-# v3.69: \cite added. Each \cite is its own LTR isolate (the v3.54 \@cite
-# wrap), so `\cite{a}–\cite{c}` lays out RIGHT-TO-LEFT — measured `[3]–[1]`,
-# the exact visual of BIDI-45's reversed \eqref range; `\cite{a}, \cite{b}`
-# shows `[2], [1]`. Correct forms: one \cite{a,b,c} ([1, 2, 3], v3.54) or
-# \en{\cite{a}–\cite{c}} ([1]–[3], render-verified). 0 \cite in the corpus
-# today, so the extension is measured-0-FP by construction.
+    rf'{_RANGE_CURRENCY}?{_RANGE_NUMBER}(?:\\%|₪)?'
+    rf'(?:{_RANGE_SEPARATOR}{_RANGE_CURRENCY}?|[-/]{_RANGE_CURRENCY})'
+    rf'{_RANGE_NUMBER}(?:\\%|₪)?')
+# A comma between two separate number-producing commands reorders them
+# only with a following space. Native autoref/nameref include a word.
+_NUMBER_REF = r'\\(?:(?:eq|page)?ref\*?|cite)(?:\s*\[[^\]]*\])?\s*\{'
 REF_RANGE_PAT = re.compile(
-    r'\\(?:(?:eq|page)?ref\*?|cite)(?:\[[^\]]*\])?\{[^{}]*\}\s*(?:[\u2013\u2014\u05be]|-{2,3}|,(?=\s))\s*'
-    r'\\(?:(?:eq|page)?ref\*?|cite)(?:\[[^\]]*\])?\{')
+    rf'{_NUMBER_REF}[^{{}}]*\}}{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE}))'
+    rf'{_RANGE_SPACE}*{_NUMBER_REF}')
 # v3.25: -- between two \ref/\eqref commands ("(2.2)--(2.3)" range idiom) —
 # at source level the run sits between } and \, so neither Hebrew- nor
 # Latin-adjacency fires; renders as literal hyphens all the same.
@@ -1849,6 +1842,70 @@ class _MeasurementScope:
                 and all(env in _PROSE_ENVS for env in self.environments))
 
 
+def _range_paragraph(parts, starts, originals):
+    """Discard comment-suppressed line joins, keeping an index back to the source."""
+    text, offsets = [], []
+    comment = False
+    for part, start, original in zip(parts, starts, originals):
+        if start and not comment:
+            text.append(' ')
+            offsets.append(start - 1)
+        first = len(part) - len(part.lstrip()) if comment else 0
+        for i in range(first, len(part)):
+            # The line scanner already blanked verb/lstinline payloads. Keep
+            # them opaque: they cannot supply whitespace between references.
+            text.append(part[i] if part[i] == original[i] else '\0')
+            offsets.append(start + i)
+        comment = len(part) < len(original)
+    return ''.join(text), offsets
+
+
+def _range_source(paragraph, language):
+    """Mask non-prose arguments and locate native citations' LTR postnotes."""
+    chars, notes = list(paragraph), []
+    for command in COMMAND.finditer(paragraph):
+        if chars[command.start()] == '\0':
+            continue
+        inactive = definition(paragraph, command)
+        if inactive:
+            chars[command.start():inactive[2]] = '\0' * (inactive[2] - command.start())
+            continue
+        if command[1] in {'code', 'codeline', 'texttt', 'url', 'path', 'href', 'nolinkurl',
+                          'label', 'ref', 'eqref', 'pageref', 'autoref', 'nameref', 'cite'}:
+            pos = command.end()
+            if command[1] == 'cite':
+                option = group(paragraph, pos, '[', ']')
+                if option:
+                    first, pos = option
+                    context = LanguageContext(paragraph[first:pos - 1], entry_language='english',
+                                              document_config=language.config)
+                    notes.append((first, pos - 1, context))
+            elif paragraph[pos:pos + 1] == '*':
+                pos += 1
+            arg = group(paragraph, pos)
+            if not arg and command[1] in {'url', 'path', 'nolinkurl'}:
+                opening = skip_space(paragraph, pos)
+                if opening < len(paragraph) and paragraph[opening] != '{':
+                    closing = paragraph.find(paragraph[opening], opening + 1)
+                    if closing >= 0:
+                        arg = (opening + 1, closing + 1)
+            if arg:
+                # Keep the outer braces so a pair of reference commands can
+                # still match. A non-space sentinel cannot imitate TeX glue.
+                begin, end = arg
+                chars[begin:end - 1] = '\0' * (end - 1 - begin)
+    return ''.join(chars), notes
+
+
+def _rtl_note_range(note, offset):
+    # Within an LTR note a preceding Hebrew word starts an RTL run.
+    # An explicit \h{...} sets a Hebrew base even for a number-only note.
+    prefix = re.search(r'(?<![A-Za-z\\])([A-Za-z]+|[א-ת]+)[\s~.,:;()]*$', note.text[:offset])
+    if prefix:
+        return bool(HEB_LETTER.search(prefix[1]))
+    return not note.english[offset]
+
+
 def _measurement_warnings(language):
     if not getattr(language, 'plain_prose_entry', True):
         return
@@ -2934,35 +2991,13 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
                 issues.append((n, 'LABEL-IN-EXPLICIT-ITEM',
                                _tail[:52].replace('\n', ' ')))
                 break
-        # v3.57: RANGE-SEP-BETWEEN-DIGITS / REF-RANGE-REORDER — the two forms of
-        # the SAME defect: two European-number runs joined by a neutral separator
-        # lay out right-to-left under the RTL base, so the reader sees the range
-        # BACKWARDS. Measured on the page, not inferred: `2020–2023` -> "2023–2020",
-        # `\eqref{a}–\eqref{b}` -> "(1.2)–(1.1)". Every gate was blind: the charset
-        # gate ALLOWS – — ־, the dash rules above need Hebrew/Latin/island on a
-        # side (never two bare digits, and never between `}` and `\`), and the
-        # render gate fingerprints mirrored parens `)N(`, not a swapped pair.
-        # Aggravating: HEBREW-DOUBLE-HYPHEN's own advice says "type – directly",
-        # which converts a wrong-GLYPH bug into a wrong-ORDER bug — so both
-        # messages below now carry the digit/ref exception.
-        # \en{...} spans are blanked first: wrapping the whole range in ONE island
-        # is the documented fix and must never be flagged.
-        # NOTE code_nc blanks \code/\texttt/\url/\path/\href but NOT \codeline —
-        # measured FPs on real MIPS operands (`\codeline{lw \$t1, -4(\$t0)}`,
-        # `\codeline{addi \$a0, \$a0, -1}`, `\codeline{Tag = 5 - 1 - 2 = 2}`), so
-        # blank \codeline and the verbatim-ish spans here too.
-        _rng_nc = re.sub(r'\\(?:codeline|lstinline|verb)\*?\{(?:[^{}]|\{[^{}]*\})*\}',
-                         lambda mm: ' ' * len(mm.group()), code_nc)
-        if not in_tikz and not in_english_block:
-            for m in RANGE_SEP_PAT.finditer(_rng_nc):
-                if _textmode(m.start()) and _rtl(m.start()):
-                    issues.append((n, 'RANGE-SEP-BETWEEN-DIGITS',
-                                   m.group().strip()))
-                    break
-        if not in_english_block:
-            for m in REF_RANGE_PAT.finditer(_rng_nc):
-                if _textmode(m.start()) and _rtl(m.start()):
-                    issues.append((n, 'REF-RANGE-REORDER', m.group().strip()[:56]))
+        # Figure bodies are boundaries for the paragraph pass. Keep the
+        # original same-line reference check in typeset TikZ node labels.
+        if in_tikz and not in_english_block and REF_RANGE_PAT.search(code_nc):
+            figure_refs, _ = _range_source(code_nc, language)
+            for match in REF_RANGE_PAT.finditer(figure_refs):
+                if _textmode(match.start()) and _rtl(match.start()):
+                    issues.append((n, 'REF-RANGE-REORDER', code_nc[match.start():match.end()][:56]))
                     break
         # v3.29: the island-range idiom \en{p}--\en{n} / \code{\$f0}--\code{\$f31}
         # — the same between-} blind spot as the ref idiom (literal hyphens on
@@ -3600,13 +3635,13 @@ def scan_file(path: str, extra_ltr_aliases=frozenset(),
         if _cd < 0:
             _cd = 0
     issues.extend(_paragraph_pass(nc_lines, tikz_flags, hard_breaks,
-                                  center_flags, language))
+                                  center_flags, language, lines))
     issues.extend(_display_prose_pass(nc_lines))
     issues.sort(key=lambda t: t[0])
     return issues
 
 
-def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language=None):
+def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language, source_lines):
     """(v3.29) The recurring line-scanner failure class, closed at the root for
     the ADJACENCY rules: a TeX paragraph is ONE logical unit (a source newline
     is just a space), so \\en{A},<newline>\\en{B} renders exactly as broken as
@@ -3664,8 +3699,6 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language=No
             return lo
 
         def _rtl_at(pos):
-            if language is None:
-                return True
             which = line_of(pos)
             return not language.is_english(idxs[which] + 1, pos - starts[which])
 
@@ -3679,6 +3712,40 @@ def _paragraph_pass(nc_lines, tikz_flags, hard_breaks, center_flags, language=No
                       re.finditer(r'\\text\{(?:[^{}]|\{[^{}]*\})*\}', joined)]
         text_spans += [(t.start(), t.end()) for t in
                        re.finditer(r'frametitle=\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}', joined)]
+
+        # One pass owns range diagnostics on both a single source line and
+        # across the soft line breaks of a TeX paragraph.
+        if RANGE_SEP_PAT.search(joined) or REF_RANGE_PAT.search(joined):
+            originals = [source_lines[i] for i in idxs]
+            prose, offsets = _range_paragraph(joined_parts, starts, originals)
+            ranges, notes = _range_source(prose, language)
+            range_math, _ = math_mask(ranges, {'display': False, 'env': 0})
+            text_boxes = [group(ranges, m.end()) for m in
+                          re.finditer(r'\\(?:text|mbox)\b', ranges)]
+            for pattern, kind in ((RANGE_SEP_PAT, 'RANGE-SEP-BETWEEN-DIGITS'),
+                                  (REF_RANGE_PAT, 'REF-RANGE-REORDER')):
+                reported = set()
+                for match in pattern.finditer(ranges):
+                    pos = match.start()
+                    start = offsets[pos]
+                    line = idxs[line_of(start)] + 1
+                    if line in reported or not _rtl_at(start):
+                        continue
+                    if pattern is REF_RANGE_PAT and not _active_quote_command(ranges, pos):
+                        continue
+                    if range_math[pos] and not any(g and g[0] <= pos < g[1] - 1 for g in text_boxes):
+                        continue
+                    if pattern is RANGE_SEP_PAT and re.search(r'(?<![A-Za-z\\])pp?\.[\s~]*$', ranges[:pos]):
+                        continue
+                    if any(first <= pos < end and not _rtl_note_range(note, pos - first)
+                           for first, end, note in notes):
+                        continue
+                    # The reference pattern stops at the opening brace of the
+                    # second key. Include the key when quoting the source.
+                    key = group(prose, match.end() - 1) if pattern is REF_RANGE_PAT else None
+                    end = offsets[(key[1] if key else match.end()) - 1] + 1
+                    out.append((line, kind, joined[start:end][:56]))
+                    reported.add(line)
 
         # (a) ADJACENT-LTR-ISLANDS across a line break
         for m in ADJ_LTR_PAT.finditer(joined):
@@ -4300,13 +4367,13 @@ def main(argv, *, resolve_includes=True):
         print("                        fits, \\codeline / listing / display otherwise.")
         print("  RANGE-SEP-BETWEEN-DIGITS -> a range separator between two NUMBERS")
         print("                        reverses them: 2020–2023 renders \"2023–2020\".")
-        print("                        Fires on – — ־ (any spacing) and on SPACED - or /")
-        print("                        (5 - 10 -> \"10-5\"). Unspaced 5-10 / 2020/2021 are")
-        print("                        CORRECT. Fix: unspaced ASCII, or \\en{2020–2023}.")
+        print(r"                        Wrap the whole range, e.g. \en{12\%–25\%},")
+        print(r"                        \en{\$12-\$25} or \en{12\textendash{}14}.")
+        print("                        Plain unspaced 5-10 and 2020/2021 keep their order.")
         print("  REF-RANGE-REORDER  -> \\ref{a}–\\ref{b} renders \"1.2–1.1\" and")
         print("                        \\eqref{a}–\\eqref{b} renders \"(1.2)–(1.1)\". A comma")
-        print("                        WITH a space reverses too; comma-no-space and / are")
-        print("                        fine. Merge: \\en{\\eqref{a}–\\eqref{b}}, or \\autoref.")
+        print(r"                        followed by a space or ~ also reverses the references.")
+        print(r"                        Use \en{\eqref{a}–\eqref{b}} or one \cite{a,b}.")
         print("  ADJACENT-LTR-ISLANDS -> \\en{A}, \\en{B} / \\en{A} / \\en{B} reorder to")
         print("                        \"B, A\" / \"B / A\". Merge into ONE island:")
         print("                        \\en{A, B} / \\en{A / B} / \\en{\\code{a}, \\code{b}}.")
