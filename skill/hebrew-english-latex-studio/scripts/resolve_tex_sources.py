@@ -350,6 +350,10 @@ def dependencies(
 def resolve(
     root: Path, project_root: Path, *, include_dirs: set[Path] | None = None,
 ) -> tuple[list[Dependency], list[str]]:
+    project_root = project_root.resolve()
+    source = root.resolve()
+    if not source.is_relative_to(project_root):
+        return [], [f"root source is outside project root: {source} not under {project_root}"]
     queue: deque[tuple[Dependency, frozenset[Dependency]]] = deque([
         # v4.0.1: the root document's relative \input resolves against ITS OWN
         # DIRECTORY, which is what TeX does (cwd = the source dir), not against
@@ -361,7 +365,8 @@ def resolve(
         # exists. The trust boundary is not a TeX search directory. Keep the
         # compilation directory last in every imported search path so top-level
         # imports always remain relative to it, even inside a nested import.
-        (Dependency(root.resolve(), "tex", (root.parent,)), frozenset())
+        # A symlinked main file still compiles from the link's directory.
+        (Dependency(source, "tex", (root.parent.resolve(),)), frozenset())
     ])
     seen: set[Dependency] = set()
     ordered: list[Dependency] = []
@@ -418,10 +423,9 @@ def main(argv: list[str]) -> int:
     if not args.root.is_file():
         print(f"root source does not exist: {args.root}", file=sys.stderr)
         return 2
+    compilation_dir = args.root.parent.resolve()
     root = args.root.resolve()
-    project_root = (
-        args.project_root.resolve() if args.project_root else root.parent
-    )
+    project_root = args.project_root.resolve() if args.project_root else compilation_dir
     try:
         root.relative_to(project_root)
     except ValueError:
@@ -432,13 +436,13 @@ def main(argv: list[str]) -> int:
         return 2
 
     include_dirs = set() if args.prepare_include_dirs is not None else None
-    files, errors = resolve(root, project_root, include_dirs=include_dirs)
+    files, errors = resolve(args.root, project_root, include_dirs=include_dirs)
     if not errors and include_dirs is not None:
         try:
             output = args.prepare_include_dirs.resolve(strict=True)
             for directory in include_dirs:
-                if directory.is_relative_to(root.parent):
-                    relative = directory.relative_to(root.parent)
+                if directory.is_relative_to(compilation_dir):
+                    relative = directory.relative_to(compilation_dir)
                     if ".." in relative.parts:
                         continue
                     target = output / relative

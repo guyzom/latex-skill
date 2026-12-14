@@ -165,6 +165,29 @@ def fixtures() -> list[Case]:
 
 
 class SourceGraphRuntimeTests(unittest.TestCase):
+    def test_managed_build_uses_symlink_directory_on_every_pass(self):
+        from new_document import ROOT, create
+
+        with tempfile.TemporaryDirectory(prefix="tex-linked-main-") as temp:
+            project = Path(temp) / "document"
+            create("general", project, language="english")
+            main = project / "main.tex"
+            source = project / "src/doc.tex"
+            source.parent.mkdir()
+            source.write_text(main.read_text(encoding="utf-8").replace(
+                r"\end{document}", "\\input{chapter}\n" + r"\end{document}"), encoding="utf-8")
+            main.unlink()
+            main.symlink_to("src/doc.tex")
+            (project / "chapter.tex").write_text(r"\section{Linked chapter}", encoding="utf-8")
+            run = subprocess.run(
+                ["bash", str(project / "build.sh")],
+                env=dict(os.environ, HEBREW_LATEX_SKILL_ROOT=str(ROOT),
+                         HEBREW_LATEX_PROJECT_ROOT=str(project)),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=240)
+            self.assertEqual(run.returncode, 0, run.stdout[-12000:])
+            self.assertTrue((project / "main.pdf").is_file())
+            self.assertFalse(source.with_suffix(".pdf").exists())
+
     def test_managed_build_writes_nested_include_auxiliaries_privately(self):
         from new_document import ROOT, create
 

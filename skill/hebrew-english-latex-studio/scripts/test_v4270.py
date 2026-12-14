@@ -170,6 +170,7 @@ esac
 # Unlike v4.26.0's mock, this engine leaves MOCK_PDF behind WHATEVER its exit
 # code, as LuaTeX does under -output-directory, and can leave a root aux.
 MOCK_LATEX = """#!/bin/sh
+printf '%s\\n' "$@" >"$MOCK_ARGS"
 out=''
 last=''
 for arg in "$@"; do
@@ -214,6 +215,7 @@ class MockEngine(unittest.TestCase):
             "HEBREW_LATEX_FONT_DIR": str(font_dir()),
             "MOCK_FONT_DIR": str(font_dir()),
             "MOCK_TEX": str(tex),
+            "MOCK_ARGS": str(base / "engine-args"),
             "MOCK_PREAMBLE": str(self.project / "preamble.tex"),
         })
         self.failed_pdf = self.project / "doc.failed.pdf"
@@ -230,7 +232,7 @@ class MockEngine(unittest.TestCase):
             left = Path(self.tmp.name) / "engine-output.pdf"
             left.write_bytes(pdf)
             env["MOCK_PDF"] = str(left)
-        proc = subprocess.run(["bash", str(BUILD), str(self.project / "doc.tex")], text=True,
+        proc = subprocess.run(["bash", str(BUILD), env["MOCK_TEX"]], text=True,
                               capture_output=True, env=env, timeout=300)
         return proc.returncode, proc.stdout + proc.stderr
 
@@ -295,6 +297,43 @@ class MockEngine(unittest.TestCase):
                 self.assertIn(NOTHING, out)
                 self.assertNotIn(TRUNCATED, out)
                 self.assertFalse(self.failed_pdf.exists(), out)
+
+    def test_no_current_aux_removes_previous_label_map(self):
+        stale = self.project / "doc.failed.aux"
+        stale.write_text(r"\newlabel{obsolete}{{1}{9}}", encoding="utf-8")
+        log = HALTED_LOG.read_text(encoding="utf-8")
+        rc, out = self.build(pdf=None, log_text=log, rc=1)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual((self.project / "doc.failed.log").read_text(encoding="utf-8"), log)
+        self.assertFalse(stale.exists(), out)
+
+    def test_ambiguous_names_are_rejected_before_the_engine_can_unlink_output(self):
+        prior = complete_pdf(1)
+        for name in ("doc.TEX", "doc.ltx", "doc", ".tex", "-doc.tex", 'd"oc.tex',
+                     "&doc.tex", "doc\n.tex", r"doc\name.tex"):
+            with self.subTest(name=name):
+                tex = self.project / name
+                tex.write_text(r"\documentclass{article}", encoding="utf-8")
+                self.env["MOCK_TEX"] = str(tex)
+                target = tex.with_suffix(".pdf")
+                target.write_bytes(prior)
+                rc, out = self.build(pdf=None, log_text="", rc=1)
+                self.assertEqual(rc, 2, out)
+                self.assertFalse(Path(self.env["MOCK_ARGS"]).exists(), out)
+                self.assertEqual(target.read_bytes(), prior)
+
+    def test_utf8_name_with_spaces_and_dots_uses_the_protected_jobname(self):
+        stem = "מסמך 1.v2"
+        tex = self.project / f"{stem}.tex"
+        Path(self.env["MOCK_TEX"]).rename(tex)
+        self.env["MOCK_TEX"] = str(tex)
+        log = HALTED_LOG.read_text(encoding="utf-8")
+        rc, out = self.build(pdf=None, log_text=log, rc=1)
+        self.assertEqual(rc, 1, out)
+        args = Path(self.env["MOCK_ARGS"]).read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"-jobname={stem}", args)
+        self.assertEqual(args[-1], tex.name)
+        self.assertEqual((self.project / f"{stem}.failed.log").read_text(encoding="utf-8"), log)
 
 
 class Documentation(unittest.TestCase):

@@ -47,6 +47,40 @@ class SourceGraphTests(unittest.TestCase):
         self.assertIn(("tex", actual), deps)
         self.assertNotIn(("tex", self.root / "sub/b.tex"), deps)
 
+    def test_symlinked_main_uses_its_invocation_directory_for_inputs_and_aux(self):
+        source = self.write("src/doc.tex", r"\input{chapter}\include{parts/intro}")
+        main = self.root / "main.tex"
+        main.symlink_to("src/doc.tex")
+        chapter = self.write("chapter.tex", "expected")
+        self.write("src/chapter.tex", "wrong directory")
+        part = self.write("parts/intro.tex", "nested chapter")
+        output = self.root / "build"
+        output.mkdir()
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = resolve_tex_sources.main(
+                ["resolve", "--prepare-include-dirs", str(output), str(main)])
+        self.assertEqual(status, 0, stderr.getvalue())
+        self.assertEqual(stdout.getvalue().splitlines(), list(map(str, (source, chapter, part))))
+        self.assertTrue((output / "parts").is_dir())
+
+    def test_symlinked_main_cannot_extend_the_default_trust_boundary(self):
+        source = self.write("outside/doc.tex", r"\input{chapter}")
+        chapter = self.write("project/chapter.tex", "inside")
+        main = self.root / "project/main.tex"
+        main.symlink_to(source)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            status = resolve_tex_sources.main(["resolve", str(main)])
+        self.assertEqual(status, 2)
+        self.assertIn("root source is outside project root", stderr.getvalue())
+        deps, errors = resolve_tex_sources.resolve(main, main.parent)
+        self.assertFalse(deps)
+        self.assertIn("root source is outside project root", errors[0])
+        deps, errors = self.resolved(main)
+        self.assertFalse(errors)
+        self.assertEqual(deps, {("tex", source), ("tex", chapter)})
+
     def test_quotes_group_filename_segments_and_are_absent_from_the_path(self):
         included = self.write("book parts/chapter one.tex", "expected")
         for command in (

@@ -4141,8 +4141,10 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
     Pre-document providers are inspected with the frozen document config but
     cannot replace the document's body locale with their fallback declarations.
     """
+    # LuaLaTeX looks up imports next to the invoked name, even for a symlink.
+    compilation_dir = root.parent.resolve()
     root = root.resolve()
-    boundary = (project_root or root.parent).resolve()
+    boundary = (project_root or compilation_dir).resolve()
     contexts: dict[Path, list[LanguageContext]] = {}
     findings: dict[Path, list[tuple[int, str, str]]] = {}
     active: set[Path] = set()
@@ -4154,8 +4156,8 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
             findings[path].append(finding)
 
     try:
-        raw = root.read_text(encoding='utf-8')
         root.relative_to(boundary)
+        raw = root.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError, ValueError) as error:
         unresolved(root, '', 0, str(error))
         return contexts, findings
@@ -4211,7 +4213,7 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
                 unresolved(path, raw, offset, detail)
         return context
 
-    visit(Dependency(root, 'tex', (root.parent,)), config.main, False)
+    visit(Dependency(root, 'tex', (compilation_dir,)), config.main, False)
     return contexts, findings
 
 
@@ -4237,6 +4239,9 @@ def main(argv, *, resolve_includes=True):
     scope_ltr, scope_list, scope_caps, scope_languages, scope_documents, _seen = (
         {}, {}, {}, {}, {}, set())
     prepared_documents = {}
+    document_paths = {}
+    explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT') if resolve_includes else None
+    boundary = Path(explicit_root).resolve() if explicit_root else None
 
     def _ingest_language(p, scope):
         try:
@@ -4251,9 +4256,7 @@ def main(argv, *, resolve_includes=True):
         if (resolve_includes and not owns_document
                 and (os.path.basename(p) == 'main.tex'
                      or os.path.realpath(p) == os.path.realpath(files[0]))):
-            explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT')
-            prepared = document_language_contexts(
-                Path(p), Path(explicit_root) if explicit_root else None)
+            prepared = document_language_contexts(Path(p), boundary)
             if any(context.has_document for visits in prepared[0].values()
                    for context in visits):
                 owns_document = True
@@ -4261,7 +4264,9 @@ def main(argv, *, resolve_includes=True):
         # Only an actual document owns the profile for sibling source parts;
         # the preamble provider's fallback must not override a document hook.
         if owns_document:
-            scope_documents.setdefault(scope, set()).add(Path(p).resolve())
+            document = Path(p).resolve()
+            document_paths.setdefault(document, Path(p))
+            scope_documents.setdefault(scope, set()).add(document)
             if ctx.config.explicit:
                 scope_languages.setdefault(scope, set()).add(ctx.config)
 
@@ -4293,17 +4298,21 @@ def main(argv, *, resolve_includes=True):
         _ingest_language(path, _sc)
         _dir = os.path.dirname(os.path.realpath(path))
         for _base in {_dir, os.path.dirname(_dir), _sc}:
-            _ingest_language(os.path.join(_base, 'main.tex'), _sc)
+            # Skip unrelated parent projects during discovery. Explicit
+            # arguments above still report violations of the project root.
+            candidate = Path(_base) / 'main.tex'
+            if boundary is None or candidate.resolve().is_relative_to(boundary):
+                _ingest_language(candidate, _sc)
         for _mp in _alias_sources(path):
-            _ingest(_mp, _sc)
+            if boundary is None or Path(_mp).resolve().is_relative_to(boundary):
+                _ingest(_mp, _sc)
     language_contexts, language_findings = {}, {}
     documents = (set().union(*scope_documents.values())
                  if resolve_includes and scope_documents else set())
     prepared_all = {}
     for document in sorted(documents):
-        explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT')
         prepared_all[document] = prepared_documents.get(document) or document_language_contexts(
-            document, Path(explicit_root) if explicit_root else None)
+            document_paths[document], boundary)
     # A child carrying a document boundary is still a visit of the root. It
     # must not create an independent default-Hebrew/font-policy interpretation.
     included_documents = {path for document, (contexts, _) in prepared_all.items()

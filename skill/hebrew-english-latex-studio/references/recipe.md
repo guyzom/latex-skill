@@ -301,6 +301,10 @@ HEBREW_LATEX_SKILL_ROOT=/path/to/skill bash /absolute/path/to/project/build.sh
 bash /path/to/skill/scripts/build.sh /absolute/path/to/project/main.tex
 ```
 
+קובץ הכניסה צריך שם עם סיומת `.tex` באותיות קטנות. אם `main.tex` הוא
+קישור סמלי, הנתיבים היחסיים ב־`\input` נפתרים מתיקיית הקישור. יעד הקישור
+וכל קובצי המקור חייבים להישאר בתוך שורש הפרויקט המוגדר.
+
 דוגמאות ההגדרות הבאות משתמשות במעטפת המחולל. בפרויקט קיים העבר אותן
 לבונה הישיר; לאינדקס נדרשים גם המעבד והסגנון לפי [אינדקסים](indexes.md).
 

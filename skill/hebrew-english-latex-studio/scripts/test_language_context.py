@@ -907,6 +907,17 @@ ENGLISH RESTORED'''
         self.assertEqual(code, 1, output)
         self.assertIn('[LANGUAGE-CONTEXT-UNRESOLVED]', output)
 
+    def test_parent_document_outside_explicit_project_is_not_discovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / 'child'
+            project.mkdir()
+            for root in (project, project.parent):
+                (root / 'main.tex').write_text(r'\begin{document}Text\end{document}', encoding='utf-8')
+            output = io.StringIO()
+            with patch.dict(os.environ, {'HEBREW_LATEX_PROJECT_ROOT': str(project)}), redirect_stdout(output):
+                status = bidi.main(['bidi', str(project / 'main.tex')])
+            self.assertEqual(status, 0, output.getvalue())
+
     def test_explicit_mismatched_project_boundary_remains_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             boundary = Path(directory) / 'different-project'
