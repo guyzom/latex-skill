@@ -1520,9 +1520,14 @@ def check(pdf_path, source_paths=None, max_cross_page=None, *,
         # an empty set is how a silently-blind rule reads as a pass.
         # Frameless objects get the caption-distance check only. Their
         # top edge cannot be inferred from an arbitrary PDF's caption.
-        dest_note = (f", \\figcap/\\tabcap destinations checked: {ndest} "
-                     "(caption clearance and available frame bounds)" if ndest else "")
-        print(f"  ✓ render check clean ({len(doc)} pages: no reversed Latin "
+        dest_note = ""
+        if ndest:
+            targets = (r"the one \figcap/\tabcap destination" if ndest == 1
+                       else rf"all {ndest} \figcap/\tabcap destinations")
+            dest_note = (f", checked {targets} for caption clearance "
+                         "and available frame bounds")
+        pages = "1 page" if len(doc) == 1 else f"{len(doc)} pages"
+        print(f"  ✓ render check clean ({pages}: no reversed Latin "
               f"runs, no mirrored paren-digit groups, {folio_note}{dest_note})")
     doc.close()
     return 1 if hard else 0
