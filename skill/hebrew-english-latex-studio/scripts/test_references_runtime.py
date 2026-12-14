@@ -18,6 +18,7 @@ import unittest
 sys.dont_write_bytecode = True
 import fitz
 from font_paths import font_dir
+from check_bidi_figures import scan_file
 from check_pdf_render import _visible_parenthesis_overrides, mirrored_paren_digits
 from test_language_runtime import paragraph_glyph_lines
 ROOT = Path(__file__).resolve().parent.parent
@@ -301,6 +302,53 @@ class ReferenceRuntimeTests(unittest.TestCase):
                     columns = [i for i, char in enumerate(path) if char != ' ']
                     for ch, column in zip(glyphs, columns):
                         self.assertAlmostEqual(ch['origin'][0] - start, column * advance, delta=0.2)
+
+    def test_hebrew_reference_separators_match_printed_order(self):
+        # Distinct pages, equations and bibliography entries give each kind
+        # of reference a pair of actual targets numbered 1 and 2.
+        source = HEADER + r'''\begin{document}
+\begin{equation}\label{a}a=1\end{equation}
+\newpage
+\begin{equation}\label{b}b=2\end{equation}
+'''
+        pairs = [
+            (r'\ref{a},\ref{b}', '1,2'),
+            (r'\ref{a}/\ref{b}', '1/2'),
+            (r'\ref{a}-\ref{b}', '1-2'),
+            (r'\ref{a} - \ref{b}', '2-1'),
+            (r'\ref{a} / \ref{b}', '2/1'),
+            (r'\eqref{a},\eqref{b}', '(2),(1)'),
+            (r'\eqref{a}/\eqref{b}', '(2)/(1)'),
+            (r'\pageref{a}-\pageref{b}', '2-1'),
+            (r'\cite{a}-\cite{b}', '[2]-[1]'),
+            (r'\cite{a} - \cite{b}', '[2]-[1]'),
+            (r'\ref{a},\eqref{b}', '(2),1'),
+            (r'\cite{a}/\ref{b}', '2/[1]'),
+            (r'\en{\eqref{a},\eqref{b}}', '(1),(2)'),
+            (r'\en{\cite{a} - \cite{b}}', '[1]-[2]'),
+        ]
+        first_line = source.count('\n') + 1
+        for pair, _ in pairs:
+            source += fr'\noindent ראו {pair} כאן.\par' + '\n'
+        source += r'''\begin{thebibliography}{9}
+\bibitem{a} ראשון.
+\bibitem{b} שני.
+\end{thebibliography}
+\end{document}'''
+        directory = self.compile('reference-separators', source)
+        flagged = {n for n, kind, _ in scan_file(str(directory / 'main.tex'))
+                   if kind == 'REF-RANGE-REORDER'}
+        with fitz.open(directory / 'main.pdf') as doc:
+            rows = []
+            for line in paragraph_glyph_lines(doc[1], doc[1].rect):
+                physical = ''.join(ch['char'] for ch in sorted(line, key=lambda ch: ch['box'].x0))
+                if physical.endswith('ואר'):
+                    rows.append(physical)
+            self.assertEqual(len(rows), len(pairs))
+            for number, ((pair, expected), row) in enumerate(zip(pairs, rows), first_line):
+                with self.subTest(pair=pair):
+                    self.assertIn(expected, row)
+                    self.assertEqual(number in flagged, row.index('2') < row.index('1'))
 
     def test_selective_numbering_manual_tags_and_switch_back(self):
         p=self.compile('selective',HEADER+SELECTIVE,passes=4)

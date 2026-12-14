@@ -40,6 +40,25 @@ class LiteralMaskTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(len(flags(command + r' $sqrt{x}$')), 1)
 
+    def test_percent_in_url_preserves_live_source_and_offsets(self):
+        from check_charset import _strip_comment
+        from heading_source import clean_source
+        for form in (r'\url{a%20b}', r'\path{file 10%}', r'\path|file 10%|',
+                     r'\href{a%20b}{label}', r'\nolinkurl{a%20b}'):
+            with self.subTest(form=form):
+                live = form + r' $sqrt{x}$ Ω'
+                text = live + r' % $sqrt{y}$ Ω'
+                self.assertEqual(_strip_comment(text).rstrip(), live)
+                self.assertEqual(len(flags(text)), 1)
+                for masked in (h.mask_source(text), clean_source(text)):
+                    self.assertEqual(len(masked), len(text))
+                    self.assertEqual(masked.index('sqrt'), live.index('sqrt'))
+                    self.assertFalse(masked[len(live):].strip())
+        # Escaped command names and incomplete groups cannot hide real comments.
+        for text in (r'\\url{a%20b} $sqrt{x}$', r'\url{a%20b $sqrt{x}$'):
+            self.assertNotIn('sqrt', h.mask_source(text))
+        self.assertIn(r'\input{live}', h.mask_source(r'\path[draw] (0,0) -- (1,1); \input{live}'))
+
     def test_04_live_math_after_dollar(self):
         for command in [r'\verb|$|', r'\verb*|$|', r'\lstinline|$|', r'\lstinline{$}']:
             with self.subTest(command=command):

@@ -166,7 +166,8 @@ import re
 import sys
 sys.dont_write_bytecode = True
 from heading_source import (
-    COMMAND, clean_source, definition, group, inline_literal_end, label_findings, skip_space,
+    COMMAND, URL_COMMANDS, clean_source, definition, group, inline_literal_end,
+    label_findings, skip_space,
 )
 from language_context import LanguageContext, LanguageConfig, clean_language_source, declared_config
 from architecture_contract import (
@@ -704,20 +705,22 @@ RANGE_SEP_PAT = re.compile(
     rf'{_RANGE_NUMBER}(?:\\%|₪)?')
 # v3.57 REF-RANGE-REORDER — the same reversal for cross-reference ranges/lists:
 # \ref{a}–\ref{b} renders "1.2–1.1", \eqref{a}–\eqref{b} renders "(1.2)–(1.1)".
-# Measured separators include – — ־ -- --- and a comma followed by a space.
-# A bare slash and an unspaced comma keep the order. \autoref adds a local
-# category name to each number (e.g. סעיף 1.1). \nameref prints an authored
-# title. Both commands are deliberately excluded from _NUMBER_REF.
-# v3.69: \cite added. Each \cite is its own LTR isolate (the v3.54 \@cite
-# wrap), so `\cite{a}–\cite{c}` lays out RIGHT-TO-LEFT — measured `[3]–[1]`,
-# the exact visual of BIDI-45's reversed \eqref range; `\cite{a}, \cite{b}`
-# shows `[2], [1]`. A nonbreaking space after the comma has the same effect.
-# Use one \cite{a,b,c} for a list ([1, 2, 3]) or \en{\cite{a}–\cite{c}}
-# for a range ([1]–[3]). Both forms preserve the authored order in the PDF.
-_NUMBER_REF = r'\\(?:(?:eq|page)?ref\*?|cite)(?:\s*\[[^\]]*\])?\s*\{'
+# Two plain numeric \ref values keep their order across a bare comma, slash
+# or ASCII hyphen. A space after the separator breaks that numeric run.
+# \eqref, \cite and \pageref each isolate their output. With even one such
+# endpoint, the pair reverses across those separators with or without spaces.
+# \autoref adds a local category name and \nameref prints an authored title.
+_PLAIN_REF = r'\\ref\*?\s*\{'
+_ISOLATED_REF = r'\\(?:(?:eq|page)ref\*?|cite(?:\s*\[[^\]]*\])?)\s*\{'
+_NUMBER_REF = rf'(?:{_PLAIN_REF}|{_ISOLATED_REF})'
+_REF_KEY_END = r'[^{}]*\}'
+_REF_SEPARATOR = rf'{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{1,3}}|[,/]){_RANGE_SPACE}*'
+_PLAIN_REF_SEPARATOR = (rf'{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE})'
+                        rf'|[-/](?=\s)){_RANGE_SPACE}*')
 REF_RANGE_PAT = re.compile(
-    rf'{_NUMBER_REF}[^{{}}]*\}}{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE}))'
-    rf'{_RANGE_SPACE}*{_NUMBER_REF}')
+    rf'{_ISOLATED_REF}{_REF_KEY_END}{_REF_SEPARATOR}{_NUMBER_REF}'
+    rf'|{_PLAIN_REF}{_REF_KEY_END}{_REF_SEPARATOR}{_ISOLATED_REF}'
+    rf'|{_PLAIN_REF}{_REF_KEY_END}{_PLAIN_REF_SEPARATOR}{_PLAIN_REF}')
 # v3.25: -- between two \ref/\eqref commands ("(2.2)--(2.3)" range idiom) —
 # at source level the run sits between } and \, so neither Hebrew- nor
 # Latin-adjacency fires; renders as literal hyphens all the same.
@@ -1648,11 +1651,10 @@ def _orphan_percent(line: str):
     the '%' or nothing after it, and is left silent. Caller guarantees the line
     is not inside a verbatim/lstlisting block. Returns an evidence snippet or
     None."""
-    # blank inline literal spans where '%' is NOT a comment (\verb|..|, code, url)
-    s = re.sub(r'\\(?:verb\*?|lstinline)\s*(\|[^|\n]*\||![^!\n]*!)',
-               lambda m: ' ' * len(m.group()), line)
-    s = re.sub(r'\\(?:code|codeline|texttt|url|path|href|nolinkurl)\s*\{[^{}]*\}',
-               lambda m: ' ' * len(m.group()), s)
+    if '%' not in line:
+        return None
+    s = re.sub(r'\\(?:code|codeline|texttt)\s*\{[^{}]*\}',
+               lambda m: ' ' * len(m.group()), _blank_inline_literals(line))
     p = -1
     for m in re.finditer(r'%', s):
         i = m.start()
@@ -1696,8 +1698,15 @@ def _inline_literal_calls(text: str, *, skip_code=False):
             i += 1
             continue
         i = command.end()
-        if skip_code and command[1] in {'code', 'codeline', 'texttt', 'url',
-                                        'path', 'href', 'nolinkurl'}:
+        if command[1] in URL_COMMANDS:
+            stop = inline_literal_end(text, i, command[1])
+            if stop is not None:
+                # URLs are opaque but need no verb-in-RTL warning.
+                if not skip_code:
+                    yield command.start(), stop
+                i = stop
+                continue
+        if skip_code and command[1] in {'code', 'codeline', 'texttt'}:
             body = group(groups, i)
             if body:
                 i = body[1]
@@ -1710,7 +1719,7 @@ def _inline_literal_calls(text: str, *, skip_code=False):
 
 
 def _blank_inline_literals(line: str) -> str:
-    r"""Blank only completed, actual \verb/\lstinline calls; retain positions."""
+    r"""Blank completed inline literals and URL destinations; retain positions."""
     chars = list(line)
     for start, end in _inline_literal_calls(line):
         if end is not None:
@@ -4427,7 +4436,9 @@ def main(argv, *, resolve_includes=True):
         print("                        Plain unspaced 5-10 and 2020/2021 keep their order.")
         print("  REF-RANGE-REORDER  -> \\ref{a}–\\ref{b} renders \"1.2–1.1\" and")
         print("                        \\eqref{a}–\\eqref{b} renders \"(1.2)–(1.1)\". A comma")
-        print(r"                        followed by a space or ~ also reverses the references.")
+        print(r"                        followed by a space also reverses the references.")
+        print(r"                        With \eqref, \pageref or \cite, even an unspaced")
+        print(r"                        comma, slash or single hyphen reverses the pair.")
         print(r"                        Use \en{\eqref{a}–\eqref{b}} or one \cite{a,b}.")
         print("  ADJACENT-LTR-ISLANDS -> \\en{A}, \\en{B} / \\en{A} / \\en{B} reorder to")
         print("                        \"B, A\" / \"B / A\". Merge into ONE island:")

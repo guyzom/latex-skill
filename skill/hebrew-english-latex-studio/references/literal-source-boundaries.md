@@ -43,6 +43,12 @@ backslashes do not escape a delimiter. For ordinary source, a `{` delimiter of
 `verb` closes with another `{`; the braced `lstinline` form ends at `}`.
 The `*` in `lstinline*code*` is a delimiter, not a star modifier.
 
+A percent sign in a complete braced `\url`, `\path`, `\nolinkurl` or
+`\href` destination belongs to the literal. For example, `\url{a%20b}`
+leaves the following prose and math visible to the checkers. The visible
+label of `\href` also remains live. For a delimited path, use `\path|a%20b|`.
+The charset check still inspects the literal characters.
+
 Existing `verbatim`, `verbatim*`, `Verbatim`, `Verbatim*`, `lstlisting` and
 `lstlisting*` block exemptions are retained, as is the existing TikZ non-prose
 policy. TikZ remains ordinary TeX rather than verbatim: a closing marker
@@ -55,9 +61,9 @@ is recognized; literal block closing markers retain their exact spelling.
 Unclosed forms do not blanket-mask the rest of the file. Their validity still
 belongs to the compiler, not to this bounded mask.
 
-The actual source line/file is retained in diagnostics. The masking is confined
-to the bare-command and Needspace analysis; other gates and all 651 standing
-bidi cases are unchanged. Since 4.26.0 the same pass also feeds
+Diagnostics retain the original file and line. The bare-command, Needspace,
+language and source dependency checks share the literal scanner.
+Since 4.26.0 the same pass also feeds
 `PGFPLOTS-CONTOUR-EXTERNAL`, in a view that masks comments and literals but not
 TikZ bodies, where plots live: a contour key quoted in a listing or a comment is
 data, one in a plot's options is a use. A safe literal does not waive the requirement for an

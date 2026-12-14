@@ -59,7 +59,7 @@ from pathlib import Path
 import re
 import sys
 sys.dont_write_bytecode = True
-from heading_source import (COMMAND as _CONTROL, split_math_findings,
+from heading_source import (COMMAND as _CONTROL, INLINE_LITERALS, split_math_findings,
                             inline_literal_end as _inline_end,
                             _comment_end, _tex_space, _option_end)
 from pdf_string_source import linebreak_findings
@@ -129,7 +129,7 @@ def _nonprose_end(text: str, pos: int, env: str) -> int | None:
             continue
         name = command[0][1:]
         end = command.end()
-        if name in {"verb", "lstinline"}:
+        if name in INLINE_LITERALS:
             literal_end = _inline_end(text, end, name)
             if literal_end is not None:
                 i = literal_end
@@ -167,7 +167,7 @@ def mask_source(text: str, envs=LITERAL_ENVS + NON_PROSE_ENVS) -> str:
             i += 1
             continue
         name, end = match[0][1:], match.end()
-        if name in {"verb", "lstinline"}:
+        if name in INLINE_LITERALS:
             stop = _inline_end(text, end, name)
             if stop is not None:
                 _blank(chars, i, stop)
