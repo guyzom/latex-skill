@@ -34,22 +34,29 @@
 % clean_variant.tex and example_exam.tex).
 % ============================================================================
 \input{preamble.tex}
+\lakitpdftitle{גלריית קוד בארבע שפות}
 
 \begin{document}
 \thispagestyle{empty}
 
-\noindent{\large\textbf{גלריית סגנונות רשימות־הקוד}} — סגנון לכל שפה, תמיד בתוך
-\code{asmblock}.\par\bigskip
+\begin{center}\Large\textbf{גלריית קוד בארבע שפות}\end{center}
+\noindent שני הקטעים הראשונים מדגימים חיבור של איברי מערך.
+בשתי הדוגמאות נניח שסכומי הביניים והתוצאה נמצאים בטווח המספרים השלמים
+שהמחשב יכול לייצג. המספרים משמאל לקוד מציינים את מספרי השורות.
+\par\bigskip
 
 % ---------------------------------------------------------------------------
 % 1) assembly — style=asm. Green # comments (v3.36); numbers=left built in.
 % ---------------------------------------------------------------------------
-\noindent\textbf{אסמבלי — \code{style=asm}} (הערות \code{\#} בירוק; מספרי שורות מובנים):
+\noindent\textbf{אסמבלי — \code{style=asm}}\par
+\noindent זהו גוף לולאה במודל לימודי של \en{MIPS} ללא חריץ השהיה.
+המערך אינו ריק, כל איבר תופס ארבעה בתים, והסכום ההתחלתי באוגר \code{\$t2} הוא אפס.
+האוגר \code{\$s1} מצביע לאיבר הראשון והאוגר \code{\$s3} לכתובת שאחרי האיבר האחרון.
 \begin{asmblock}
 \begin{lstlisting}[style=asm]
 loop:   lw   $t0, 0($s1)      # load current element
         add  $t2, $t2, $t0    # sum += element
-        addi $s1, $s1, 4      # advance pointer
+        addiu $s1, $s1, 4     # advance pointer
         bne  $s1, $s3, loop   # until end of array
 \end{lstlisting}
 \end{asmblock}
@@ -57,7 +64,9 @@ loop:   lw   $t0, 0($s1)      # load current element
 % ---------------------------------------------------------------------------
 % 2) C — style=cstyle. Blue keywords, gray italic comments, numbers=left.
 % ---------------------------------------------------------------------------
-\noindent\textbf{שפת \en{C} — \code{style=cstyle}}:
+\noindent\textbf{שפת \en{C} — \code{style=cstyle}}\par
+\noindent הפונקציה מקבלת מערך ואת מספר האיברים שיש לסכום.
+כאשר מספר האיברים הוא אפס, היא מחזירה אפס בלי לקרוא מן המערך.
 \begin{asmblock}
 \begin{lstlisting}[style=cstyle]
 int sum(int *a, int n) {
@@ -72,7 +81,9 @@ int sum(int *a, int n) {
 % ---------------------------------------------------------------------------
 % 3) Python — style=pystyle (v3.36; numbers=left since v3.78, see header).
 % ---------------------------------------------------------------------------
-\noindent\textbf{פייתון — \code{style=pystyle}}:
+\noindent\textbf{פייתון — \code{style=pystyle}}\par
+\noindent הפונקציה מקבלת רשימה של תגיות מוצר שכבר נותחו באמצעות \en{Beautiful Soup}.
+מכל תגית היא מחלצת את שם המוצר ואת מחירו כמחרוזות, לפי המבנה שמופיע בהמשך.
 \begin{asmblock}
 \begin{lstlisting}[style=pystyle]
 def extract(products):
@@ -84,7 +95,8 @@ def extract(products):
 % ---------------------------------------------------------------------------
 % 4) HTML — style=htmlstyle (v3.36; numbers=left since v3.78). Tags colored.
 % ---------------------------------------------------------------------------
-\noindent\textbf{שפת \en{HTML} — \code{style=htmlstyle}}:
+\noindent\textbf{שפת \en{HTML} — \code{style=htmlstyle}}\par
+\noindent בתגית המוצר הבאה השם נמצא בכותרת והמחיר נמצא בתגית \code{span}.
 \begin{asmblock}
 \begin{lstlisting}[style=htmlstyle]
 <div class="product">

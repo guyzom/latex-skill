@@ -1240,6 +1240,28 @@ See \autoref{ch:en} and \autoref{app:en}.
             for i, site in sites:
                 self.assertEqual(dests['tbl.0.'+site[1]]['page'], i)
             self.assert_gallery_prose_alignment(doc,sites)
+            self.assertEqual(doc.metadata['title'], 'מאגר תבניות טבלאות')
+            # A page match alone misses tbl.0.14 landing in the body. Locate
+            # the ink directly above the header in the rendered table.
+            top = max((r for r in table_ink_rules(page)
+                       if r.y1 < standard.y0 and r.x0 < standard.x0 and r.x1 > standard.x1),
+                      key=lambda r: r.y0)
+
+            def check_wide_anchor(pdf):
+                pno, _, y = pdf.resolve_link('#tbl.0.14')
+                self.assertEqual(pno, page.number)
+                self.assertAlmostEqual(y, top.y0, delta=1, msg='tbl.0.14 misses the top rule')
+
+            check_wide_anchor(doc)
+            # In-memory control: keep the page and header ink, move the target
+            # below the header, and reopen to avoid MuPDF's cached name tree.
+            body_y = page.rect.height - standard.y1 - 10
+            doc.xref_set_key(doc.pdf_catalog(), 'Names',
+                             f'<< /Dests << /Names [(tbl.0.14) '
+                             f'[{page.xref} 0 R /XYZ 80 {body_y} 0]] >> >>')
+            with fitz.open(stream=doc.tobytes(), filetype='pdf') as displaced:
+                with self.assertRaisesRegex(AssertionError, 'misses the top rule'):
+                    check_wide_anchor(displaced)
         nav = subprocess.run([sys.executable, str(ROOT/'scripts/check_pdf_navigation.py'),
                               str(directory/'main.pdf')], capture_output=True, text=True)
         self.assertEqual(nav.returncode, 0, nav.stdout+nav.stderr)

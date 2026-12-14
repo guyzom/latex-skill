@@ -274,7 +274,8 @@ class NestedContainers(unittest.TestCase):
         total=0
         for name in ('matrix-core','matrix-reader','matrix-clean','stress','table','controls','split'):
             text=(self.root/name/'probe.log').read_text(encoding='utf-8',errors='replace')
-            for bad in ('Missing character:',r'Overfull \hbox',r'Overfull \vbox','undefined references'):
+            for bad in ('Missing character:',r'Overfull \hbox',r'Overfull \vbox','undefined references',
+                        "ignoring duplicate destination with the name 'lstnumber."):
                 self.assertNotIn(bad,text,name)
             with fitz.open(self.root/name/'probe.pdf') as doc:
                 total+=len(doc)

@@ -1,5 +1,26 @@
 # Hebrew English LaTeX Studio — release metadata
 
+## v5.4.11
+
+The example galleries now include a complete binary search, the continuity
+condition for substitution, an explicit voltage threshold model and a
+non-medical decision tree. Mixed English clauses keep punctuation and math
+in reading order. Examples include descriptive PDF titles, a working
+multi-page topic rail and an index whose entries match their source text.
+
+Frameless table captions ignore implicit trailing word spaces that could move
+a hyperlink into the table body. The gallery checks the actual destination
+against the top rule, including a displaced negative control. Deferred note
+targets sit above their first line. Listings with hidden line numbers retain
+distinct line destinations.
+
+Report, formula-sheet and paper recipes and both reference layouts advance
+to revision 4. The two languages agree on handover fields, define sum
+notation and derivative assumptions, and explain the zero-target case in
+the quadratic model. Reference sheets distinguish dimensions from SI units
+and specify the momentum interval and quantum measurement basis.
+The catalog fingerprints and generated documentation reflect these changes.
+
 ## v5.4.10
 
 Generated-project quick starts invoke the project build wrapper so declared

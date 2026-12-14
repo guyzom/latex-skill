@@ -73,8 +73,8 @@ $\det A\neq0$; then $A^{-1}A=I$ and $\det(A^{-1})=1/\det A$.
 \[
 \int u\,\mathrm dv=uv-\int v\,\mathrm du.
 \]
-The chain rule requires differentiability. In a definite integral, evaluate
-$uv$ at both endpoints.
+The chain rule applies when $g$ is differentiable at $x$ and $f$ at $g(x)$.
+For integration by parts on $[a,b]$, the boundary term is $[uv]_a^b$.
 \begin{referencetable}
 \centering
 \setlength{\arrayrulewidth}{0.4pt}
@@ -90,7 +90,7 @@ $\boldsymbol{f(x)}$ & $\boldsymbol{f'(x)}$\\\hline
 $x^n$ & $nx^{n-1}$\\\hline
 $\mathrm e^{ax}$ & $a\mathrm e^{ax}$\\\hline
 $\sin(ax)$ & $a\cos(ax)$\\\hline
-$\log x$ & $1/x,\ x>0$\\\hline
+$\ln x$ & $1/x,\ x>0$\\\hline
 \end{tabular}
 \end{otherlanguage}
 \end{referencetable}
@@ -111,8 +111,10 @@ For scalar $f$ and vector $\mathbf F$,
 \[
 \nabla\cdot\mathbf F=\partial_x F_x+\partial_y F_y+\partial_z F_z.
 \]
-The gradient gives steepest increase; divergence measures local outflow.
-For a sufficiently regular field on a bounded region,
+A nonzero gradient points in the direction of steepest increase.
+Divergence measures local net outward flux per unit volume.
+For a continuously differentiable field on a bounded region $V$
+up to its piecewise smooth boundary,
 \[
 \int_V\nabla\cdot\mathbf F\,\mathrm dV
 =\oint_{\partial V}\mathbf F\cdot\mathbf n\,\mathrm dS,
@@ -138,13 +140,14 @@ For real $X,Y$ with finite variances and real $a,b$,
  &+2ab\operatorname{Cov}(X,Y).
 \end{aligned}
 \]
-Independence implies $\operatorname{Cov}(X,Y)=0$. For $a=b=1$, independent
-variances add.
+If $X$ and $Y$ are independent, $\operatorname{Cov}(X,Y)=0$, so the variance
+of $X+Y$ is the sum of their variances.
 \end{referenceentry}
 
 \begin{referenceentry}
 \section{Dimensions and units}
-Equations must balance dimensions; keep a quantity's unit beside its value.
+Both sides of a physical equation must have the same dimensions.
+Here $M,L,T$ denote the dimensions of mass, length and time, respectively.
 \begin{referencetable}
 \centering
 \setlength{\arrayrulewidth}{0.4pt}
@@ -157,9 +160,9 @@ Equations must balance dimensions; keep a quantity's unit beside its value.
 \hline
 \rowcolor{black!10}
 \textbf{Quantity} & \textbf{Unit} & \textbf{Dimensions}\\\hline
-Force & $\mathrm N$ & $\mathrm{kg\,m\,s^{-2}}$\\\hline
-Energy & $\mathrm J$ & $\mathrm{kg\,m^2\,s^{-2}}$\\\hline
-Frequency & $\mathrm{Hz}$ & $\mathrm{s^{-1}}$\\\hline
+Force & $\mathrm{N=kg\,m\,s^{-2}}$ & $MLT^{-2}$\\\hline
+Energy & $\mathrm{J=kg\,m^2\,s^{-2}}$ & $ML^2T^{-2}$\\\hline
+Frequency & $\mathrm{Hz=s^{-1}}$ & $T^{-1}$\\\hline
 \end{tabular}
 \end{otherlanguage}
 \end{referencetable}
@@ -220,7 +223,9 @@ W=\int_C\mathbf F\cdot\mathrm d\mathbf r,\qquad K=\tfrac12 mv^2,
 The work--energy theorem gives $W_{\mathrm{net}}=\Delta K$. For conservative
 forces, $\mathbf F=-\nabla U$; $K+U$ is constant if nonconservative forces do no work.
 \begin{referencenote}[Conservation]
-Choose the system boundary: zero net external impulse conserves momentum.
+A system's total momentum stays constant if the net external force vanishes
+at all times. Zero net external impulse over an interval guarantees equal
+initial and final momenta.
 Conservation of total energy need not conserve mechanical energy.
 \end{referencenote}
 \end{referenceentry}
@@ -249,14 +254,15 @@ y(x,t)=A\cos(kx-\omega t+\phi),
 k=\frac{2\pi}{\lambda},\qquad f=\frac{\omega}{2\pi},\qquad
 v_{\mathrm{ph}}=\frac{\omega}{k}.
 \]
-The sign $kx-\omega t$ gives propagation toward increasing $x$.
+For $k,\omega>0$, the wave travels in the positive $x$ direction.
 In a dispersive medium, $v_{\mathrm g}=\mathrm d\omega/\mathrm dk$, when defined,
 can differ from the phase velocity.
 \end{referenceentry}
 
 \begin{referenceentry}
 \section{Quantum state and measurement}
-A pure state assigns complex amplitudes to a chosen orthonormal two-state basis.
+Two complex amplitudes describe a pure qubit state in the computational
+basis $\{\ket0,\ket1\}$.
 \begin{referenceformula}
 \begin{equation}\label{eq:qubit}
 \ket{\psi}=\alpha\ket0+\beta\ket1,
@@ -264,9 +270,10 @@ A pure state assigns complex amplitudes to a chosen orthonormal two-state basis.
 \[
 |\alpha|^2+|\beta|^2=1.
 \]
-A common global phase is unobservable.
+A global phase leaves measurement probabilities unchanged.
 \end{referenceformula}
-Measuring~\eqref{eq:qubit} gives outcomes $0$ and $1$ with probabilities
+Measuring the state in~\eqref{eq:qubit} in the computational basis gives
+outcomes $0$ and $1$ with probabilities
 $|\alpha|^2$ and $|\beta|^2$, respectively.
 \subsection{Operators and expectation}
 For Hermitian $A$ and normalized $\ket\psi$,
@@ -280,7 +287,7 @@ An eigenstate of $A$ has $(\Delta A)^2=0$.
 \end{referenceentry}
 
 \begin{referenceentry}
-\section{Pauli gates and a circuit}
+\section{Pauli and Hadamard gates}
 \[
 X=\begin{pmatrix}0&1\\1&0\end{pmatrix},\qquad
 Z=\begin{pmatrix}1&0\\0&-1\end{pmatrix},

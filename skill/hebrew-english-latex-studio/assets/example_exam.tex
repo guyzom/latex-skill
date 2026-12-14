@@ -31,48 +31,45 @@
 \input{preamble.tex}
 \input{exam_components.tex}
 \input{clean_theme.tex}
+\lakitpdftitle{שאלות פתורות לדוגמה — מחלק מתח ועיבוד רשימות}
 
 \begin{document}
-\thispagestyle{empty}
 
-\chapter{שאלה 1 — מחלק מתח ותשובה סופית \pts{40\%}}
+\chapter{שאלה 1 — מחלק מתח ומשווה \pts{60\%}}
 
 \begin{exbox}
-נתון מעגל מחלק־מתח: מקור $V_{in}=9\punit{V}$ ושני נגדים בטור,
+למקור מתח $V_{\mathrm{in}}=9\punit{V}$ מחוברים שני נגדים בטור,
 $R_1=10\punit{k\Omega}$ ו־$R_2=20\punit{k\Omega}$.
-(שים לב: \code{\textbackslash punit} הוא מתמטיקה־בלבד בכוונה — מחוץ ל־\code{\$}
-הקומפילציה נכשלת בקול, ראה \en{BIDI-22}.)
+משווה אידאלי מודד את המתח על $R_2$ בלי למשוך זרם.
+נורית חיווי נדלקת אם המתח הנמדד גבוה מ־$5\punit{V}$ וכבויה בכל מצב אחר.
 \begin{enumerate}
 \item[(\textbf{א})] מהו המתח על $R_2$?
-\item[(\textbf{ב})] באיזה מצב עבודה נמצא רכיב שמתחו נמדד מעל סף של
-      $5\punit{V}$?
+\item[(\textbf{ב})] מה יהיה מצב הנורית?
 \end{enumerate}
 \end{exbox}
 
-\noindent\textbf{(א)} לפי כלל מחלק המתח, ומכיוון שהזרם בטור משותף:
+\noindent\textbf{(א)} בשני הנגדים זורם אותו זרם.
+לפי חוק אוהם $I=V_{\mathrm{in}}/(R_1+R_2)$, ולכן
 \begin{equation}\label{eq:divider}
-V_{R_2} = V_{in}\cdot\frac{R_2}{R_1+R_2}
+V_{R_2} = I R_2 = V_{\mathrm{in}}\cdot\frac{R_2}{R_1+R_2}.
 \end{equation}
-הצבה במשוואה \eqref{eq:divider} נותנת (המשוואה ממוספרת — יש אליה הפניה;
-המשוואה הממורכזת הבאה איננה — אין):
-\begin{center}
-$V_{R_2} = 9\cdot\dfrac{20}{30} = \finalans{6}\punit{V}.$
-\end{center}
+נציב את ערכי הנגדים באותן יחידות במשוואה \eqref{eq:divider} ונקבל
+\begin{equation}
+V_{R_2} = 9\cdot\dfrac{20}{10+20}\punit{V} = \finalans{6}\punit{V}.
+\end{equation}
 
-\medskip\noindent\textbf{(ב)} המתח $6>5$, ולכן הרכיב במצב הולכה. תשובה
-טקסטואלית נארזת עם \code{\textbackslash text}:
+\medskip\noindent\textbf{(ב)} המתח הנמדד גבוה מהסף ב־$1\punit{V}$, ולכן הנורית דולקת.
 \begin{center}
 $\finalans{\text{\en{ON}}}$
 \end{center}
 
 \begin{keybox}
-מחלק מתח = יחס הנגד לסכום; תשובה סופית תמיד ב־\code{\textbackslash finalans},
-ויחידות בסוף משוואה — באנגלית, בתוך המתמטיקה (\code{\textbackslash punit}).
+במחלק מתח ללא עומס, החלק של מתח המקור שנופל על כל נגד שווה לחלקו בהתנגדות הכוללת.
+כאן $R_2$ מהווה שני שלישים מההתנגדות הכוללת.
 \end{keybox}
 
-\begin{notebox}[frametitle={הערת מקור}]
-בפתרון הרשמי הערך מעוגל; כאן חושב במדויק. הכותרת של ההערה הזו הגיעה
-מ־\code{frametitle} — אותו ממשק כמו בסגנון הצבעוני.
+\begin{notebox}[frametitle={בדיקת התוצאה}]
+על $R_1$ נופל מתח של $3\punit{V}$. סכום מפלי המתח שווה למתח המקור.
 \end{notebox}
 
 \medskip
@@ -84,15 +81,15 @@ $\finalans{\text{\en{ON}}}$
 \toprule
 \multicolumn{1}{@{}r}{\h{\textbf{ערך}}} & \h{\textbf{גודל}}\\
 \midrule
-\en{$6$V} & $V_{R_2}$\\
-\en{$0.3$mA} & \h{זרם בטור}\\
+$6\punit{V}$ & $V_{R_2}$\\
+$0.3\punit{mA}$ & \h{זרם בטור}\\
 \bottomrule
 \end{tabular}
 \end{otherlanguage}
-\tabcap{סיכום ערכים — הכיתוב ״טבלה 1״ רציף, בלי קידומת פרק.}
+\tabcap{מתח המוצא והזרם במחלק המתח.}
 \end{center}
 
-\chapter{שאלה 2 — רשימת קוד בתוך השאלה \pts{10\%}}
+\chapter{שאלה 2 — עיבוד רשימת מוצרים \pts{40\%}}
 
 % v3.78 exemplar (BLD-16 postscript): a listing INSIDE exbox under the clean
 % layer keeps its line numbers — exbox here is frameless, so the preamble's
@@ -100,21 +97,40 @@ $\finalans{\text{\en{ON}}}$
 % restores the digits. Before v3.78 this exact shape shipped numberless
 % (computer-architecture-exams p.7). Digits expected at the unboxed-listing x.
 \begin{exbox}
-נתונה הפונקציה הבאה. מה היא מחזירה עבור רשימה ריקה? (מספרי־השורות
-1-3 חייבים להופיע בשוליים — רשימה בתוך \code{exbox} בשכבה הנקייה
-שומרת מספור.)
+הפונקציה הבאה מקבלת רשימה של מוצרים. לכל מוצר שדה \code{text} שמכיל את שמו.
 \begin{asmblock}
 \begin{lstlisting}[style=pystyle]
 def probe(products):
-    # numbered inside exbox under the clean layer
+    # Keep the input order and repeated names.
     return [p.text for p in products]
 \end{lstlisting}
 \end{asmblock}
+\begin{enumerate}
+\item[(\textbf{א})] מה תחזיר הפונקציה עבור רשימה ריקה? נמקו.
+\item[(\textbf{ב})] נתונים שלושה מוצרים ששמותיהם, לפי סדר הופעתם, הם
+      \en{Pen, Book, Pen}. מה תחזיר הפונקציה?
+\item[(\textbf{ג})] בהנחה שקריאת השדה אורכת זמן קבוע, מהן סיבוכיות הזמן
+      וסיבוכיות המקום של רשימת הפלט עבור $n$ מוצרים?
+\end{enumerate}
 \end{exbox}
 
-עבור רשימה ריקה הלולאה אינה מבצעת אף איטרציה, ולכן מוחזרת רשימה ריקה:
+\noindent\textbf{(א)} הרשימה נוצרת גם כאשר אין מוצרים בקלט.
+גוף הלולאה אינו מתבצע, ולכן לא מתווסף אליה אף שם.
 \begin{center}
 $\finalans{\text{\en{[]}}}$
 \end{center}
+
+\noindent\textbf{(ב)} כל מוצר מוסיף לרשימת הפלט שם אחד. הפונקציה שומרת על סדר
+המוצרים ועל החזרות, ולכן השם הראשון מופיע גם בסוף הרשימה.
+\begin{center}
+$\finalans{\text{\en{\texttt{["Pen", "Book", "Pen"]}}}}$
+\end{center}
+
+\noindent\textbf{(ג)} הפונקציה קוראת את השדה פעם אחת לכל מוצר ושומרת ברשימה
+החדשה הפניה אחת לכל שם. מכאן שגם זמן הריצה וגם המקום שתופסת רשימת הפלט
+גדלים ביחס ישר למספר המוצרים.
+\[
+T(n)=\finalans{\Theta(n)},\qquad S_{\mathrm{out}}(n)=\finalans{\Theta(n)}.
+\]
 
 \end{document}

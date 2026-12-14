@@ -8,7 +8,7 @@
 %   \input{topicrail.tex}
 %   \STnames{יסודות,נתונים,חשיבה,ממד,הסקה,מידול,עצים,רשתות,הכללה,תרגילים,התמונה,נספחים}
 %   \begin{document}
-%   \pagestyle{empty}  ...front matter...   % title / toc / intro: no rail
+%   \pagestyle{plain}  ...front matter...   % folios, no rail before part 1
 %   \pagestyle{STtopic}                      % turn the rail on, then \part{...} as usual
 %
 % Order defaults to the resolved document/base language, not the language of
@@ -48,7 +48,7 @@
 \def\STang{40}    \newcommand{\STrailangle}[1]{\def\STang{#1}}
 \definecolor{STon}{HTML}{1F4E79}
 \definecolor{SToff}{HTML}{B9C4D2}
-\definecolor{STtxt}{HTML}{8893A4}
+\definecolor{STtxt}{HTML}{566577}
 % register all topic names (comma list, no spaces after commas) and set the total
 \newcounter{STsetc}
 \newcommand{\STnames}[1]{\setcounter{STsetc}{0}%
@@ -103,7 +103,7 @@
               text=STon,inner sep=2pt] at (\xx,0.16) {\doclang{\STgetname{\i}}};
       \else
         \fill[SToff] (\xx,0) circle (1.0pt);
-        \node[rotate=\STang,anchor=west,font=\tiny\sffamily,
+        \node[rotate=\STang,anchor=west,font=\scriptsize\sffamily,
               text=STtxt,inner sep=2pt] at (\xx,0.10) {\doclang{\STgetname{\i}}};
       \fi
     }%

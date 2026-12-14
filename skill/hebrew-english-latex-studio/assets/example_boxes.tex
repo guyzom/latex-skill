@@ -35,64 +35,55 @@
 %     orphaning its last row across a page break).
 % ============================================================================
 \input{preamble.tex}
+\lakitpdftitle{מאגר תבניות לקופסאות — חשבון דיפרנציאלי וקוד}
 \begin{document}
 
-{\LARGE\bfseries\noindent מאגר תבניות קופסאות\par}\medskip
-\noindent בחר קופסה לפי \emph{תפקיד} (לא צבע), העתק והחלף תוכן. קופסה היא
-ללא כותרת ובגודל הגוף כברירת מחדל; כשכותרת מועילה, הוסף
-\code{[frametitle=\{...\}]}. לתוכן רב-פריטי — שורה לכל פריט (\code{\textbackslash\textbackslash});
-לקופסת-ייחוס קצרה — \code{nobreak=true}.
+{\LARGE\bfseries\noindent הגדרות, משפטים וכללי עבודה\par}\medskip
+\noindent בחרו את הקופסה לפי תפקידה בטקסט. ברירת המחדל היא טקסט בגודל הרגיל
+ללא כותרת. כדי להוסיף כותרת השתמשו באפשרות \code{[frametitle=\{...\}]}.
+הדוגמאות הראשונות מציגות הגדרה ומשפט שמשתמש בה.
 \bigskip
 
 % +--- defbox (blue) — DEFINITIONS --------------------------------
 % | USE FOR: definitions of a term / quantity.
 % +----------------------------------------------------------------
 \begin{defbox}
-פונקציה \en{$f$} רציפה בנקודה \en{$x_0$} אם לכל \en{$\varepsilon>0$} קיים \en{$\delta>0$}
-כך שמכל \en{$|x-x_0|<\delta$} נובע \en{$|f(x)-f(x_0)|<\varepsilon$}.
+פונקציה ממשית $f$ רציפה בנקודה $x_0$ בתחום הגדרתה אם לכל $\varepsilon>0$
+קיים $\delta>0$ כך שלכל $x$ בתחום ההגדרה מתקיים
+\[
+   |x-x_0|<\delta \quad\Longrightarrow\quad |f(x)-f(x_0)|<\varepsilon.
+\]
 \end{defbox}
 
 % +--- thmbox (green) — THEOREMS / CLAIMS -------------------------
 % | USE FOR: a theorem, lemma, or law statement.
 % +----------------------------------------------------------------
 \begin{thmbox}[frametitle={משפט הערך הממוצע}]
-אם \en{$f$} רציפה ב-\en{$[a,b]$} וגזירה ב-\en{$(a,b)$}, אז קיימת נקודה \en{$c\in(a,b)$}
-שבה \en{$f'(c) = \dfrac{f(b)-f(a)}{b-a}$}.
+יהיו $a<b$. אם פונקציה ממשית $f$ רציפה בקטע הסגור $[a,b]$
+וגזירה בקטע הפתוח $(a,b)$, אז קיימת נקודה $c\in(a,b)$ שבה
+\[
+    f'(c) = \frac{f(b)-f(a)}{b-a}.
+\]
 \end{thmbox}
 
 % +--- notebox (amber) — NOTES / CAVEATS --------------------------
 % | USE FOR: a clarifying note, caveat, or tip.
 % +----------------------------------------------------------------
 \begin{notebox}
-רציפות היא תנאי הכרחי לגזירוּת אך לא מספיק: \en{$f(x)=|x|$} רציפה בכל מקום אך אינה
-גזירה ב-\en{$x=0$}.
+הפונקציה $f(x)=|x|$ רציפה בכל מקום. בנקודה $x=0$ הנגזרת משמאל היא $-1$
+והנגזרת מימין היא $1$, ולכן הפונקציה אינה גזירה שם.
 \end{notebox}
 
-% +--- exbox (purple) — WORKED EXAMPLES (with a code block) -------
-% | USE FOR: a worked example. A code block inside a box uses the
-% | SAME otherlanguage wrapper as a code table (LTR, left-aligned).
-% | Note \code{...} in the frametitle (underscore escaped).
-% | End the intro sentence with \par\smallskip BEFORE otherlanguage —
-% | otherwise the code block glues to the sentence baseline (v3.30).
-% +----------------------------------------------------------------
-\begin{exbox}[frametitle={דוגמה — \code{binary\_search}}]
-חיפוש בינארי מצמצם את הטווח בחצי בכל צעד — \en{$O(\log n)$}:\par\smallskip
-\begin{otherlanguage}{english}\small\ttfamily
-\begin{tabular}{@{}l@{}}
-while lo <= hi:\\
-\ \ \ \ mid = (lo + hi) // 2\\
-\ \ \ \ if a[mid] == target:\\
-\ \ \ \ \ \ \ \ return mid
-\end{tabular}
-\end{otherlanguage}
-\end{exbox}
+\medskip\noindent{\large\bfseries חישוב גבולות}\par
+\noindent אזהרה קצרה יכולה למנוע טעות נפוצה. כשיש כמה שלבים לביצוע,
+הפרידו ביניהם בעזרת \code{\textbackslash\textbackslash} כדי להקל על הקריאה.
 
 % +--- warnbox (red) — COMMON MISTAKES ----------------------------
 % | USE FOR: a pitfall / frequent error to flag.
 % +----------------------------------------------------------------
 \begin{warnbox}
-כלל לופיטל תקף רק לצורות אי-ודאות (\en{$0/0$} או \en{$\infty/\infty$}). החלתו על ביטוי
-מוגדר היטב תיתן תוצאה שגויה — בדקו את הצורה \emph{לפני} שמגזירים.
+ערך הפונקציה בנקודה אינו קובע לבדו את הגבול. לדוגמה, אם $f(0)=1$
+ולכל $x\ne0$ מתקיים $f(x)=0$, אז $\lim_{x\to0}f(x)=0$.
 \end{warnbox}
 
 % +--- keybox (teal) — KEY IDEA / PROCEDURE (stepped list) --------
@@ -101,10 +92,10 @@ while lo <= hi:\\
 % | guard against a box overflowing when steps hold code/math.
 % +----------------------------------------------------------------
 \begin{keybox}[frametitle={ארבעה צעדים לחישוב גבול}]
-\textbf{(1)} הציבו את הערך ישירות; אם קיבלתם מספר — סיימתם.\\
-\textbf{(2)} אם קיבלתם \en{$0/0$} או \en{$\infty/\infty$}, נסו לופיטל.\\
-\textbf{(3)} אחרת, פשטו אלגברית (צמצום, כפל בצמוד) ונסו שוב.\\
-\textbf{(4)} בדקו גבולות חד-צדדיים אם יש חשד לאי-רציפות.
+\textbf{(1)} אם ידוע שהפונקציה רציפה בנקודה, מצאו את הגבול בהצבה.\\
+\textbf{(2)} במקרה אחר נסו לפשט את הביטוי בסביבה מנוקבת של הנקודה.\\
+\textbf{(3)} במנה מהצורה $0/0$ או $\infty/\infty$ בדקו אם מתקיימים תנאי כלל לופיטל.\\
+\textbf{(4)} כשאפשר להתקרב משני הצדדים, ודאו שהגבולות החד־צדדיים קיימים ושווים.
 \end{keybox}
 
 % +--- nobreak=true — SHORT REFERENCE BOX -------------------------
@@ -112,10 +103,50 @@ while lo <= hi:\\
 % | (a formula card, an identity). Add nobreak=true to any box.
 % +----------------------------------------------------------------
 \begin{notebox}[nobreak=true,frametitle={זהות שימושית}]
-{\small \en{$\sin^2\theta + \cos^2\theta = 1$}, ומחלוקה ב-\en{$\cos^2\theta$} נובע
-\en{$1 + \tan^2\theta = \sec^2\theta$}.
+{\small כאשר $\cos\theta\ne0$ אפשר לחלק את שני אגפי הזהות
+$\sin^2\theta + \cos^2\theta = 1$ בביטוי $\cos^2\theta$
+ולקבל $1 + \tan^2\theta = \sec^2\theta$.
 }
 \end{notebox}
+
+\clearpage
+{\LARGE\bfseries\noindent דוגמה פתורה וקובץ קוד\par}\medskip
+\noindent בקופסת דוגמה אפשר לשלב הסבר עם קוד. הקוד הבא מחפש ערך במערך
+ממוין בסדר עולה ומחזיר אינדקס שמתחיל באפס. אם הערך מופיע כמה פעמים,
+מספיק למצוא אחת מההופעות שלו.
+
+% A listing in a semantic box omits visible line numbers.
+\begin{exbox}[frametitle={חיפוש בינארי — \code{binary\_search}},nobreak=true]
+בתחילת כל איטרציה תחום החיפוש כולל את שני הקצוות.
+לאחר השוואה לאיבר האמצעי אפשר לפסול לפחות מחצית מהאיברים שעדיין נבדקים.
+\begin{asmblock}
+\begin{lstlisting}[style=pystyle]
+def binary_search(a, target):
+    lo, hi = 0, len(a) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if a[mid] == target:
+            return mid
+        if a[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return None
+\end{lstlisting}
+\end{asmblock}
+אם תחום החיפוש מתרוקן, הפונקציה מחזירה \code{None}.
+בהנחת גישה והשוואה בזמן קבוע, זמן הריצה במקרה הגרוע הוא $O(\log n)$
+עבור מערך בגודל $n$.
+\end{exbox}
+
+\noindent\textbf{מעקב אחרי החיפוש.}
+בחיפוש אחר $5$ במערך $\left[1,3,5\right]$ משווים תחילה לאיבר $3$.
+לאחר עדכון הגבול התחתון נשאר רק האיבר $5$, והפונקציה מחזירה $2$.
+אם נחפש את $4$ באותו מערך, ההשוואה השנייה תפסול גם את האיבר האחרון.
+
+\bigskip\noindent{\large\bfseries קובץ קצר עם מספרי שורות}\par
+\noindent כשחשוב להפנות לשורה מסוימת, השתמשו בקופסת קוד עם שם הקובץ בכותרת.
+האפשרות \code{nobreak=true} שומרת את הקטע הקצר בעמוד אחד.
 
 % +--- codebox — THE OPTIONAL CODE CONTAINER (v4.4.0) --------------
 % | USE FOR: a listing that deserves its own labelled container —
@@ -136,5 +167,9 @@ def parse(line):
 \end{lstlisting}
 \end{asmblock}
 \end{codebox}
+
+\noindent שורה 2 מפצלת את המחרוזת בכל פסיק. הקלט \code{red,green,blue}
+מניב שלושה שדות. עבור קובץ שבו שדה מוקף במירכאות יכול להכיל פסיק,
+השתמשו בקורא ייעודי כגון \code{csv.reader}.
 
 \end{document}

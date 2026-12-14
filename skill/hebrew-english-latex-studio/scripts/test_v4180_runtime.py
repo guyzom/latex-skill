@@ -71,7 +71,16 @@ class RuntimeTests(unittest.TestCase):
         cls.compile('math-old',cls.math_source(12,'').replace('$c^n-Z$','$c^n$-$Z$'))
         boxes=(ROOT/'assets/example_boxes.tex').read_text()
         cls.compile('code-short',boxes)
-        cls.compile('code-old',boxes.replace(r'[nobreak=true,frametitle={\code{parser.py}}]',r'[frametitle={\code{parser.py}}]'))
+        # Force the original one-line orphan independently of edits to the
+        # other gallery entries. Only the nobreak option differs in this pair.
+        start = boxes.index(r'\begin{codebox}[nobreak=true,frametitle={\code{parser.py}}]')
+        end = boxes.index(r'\end{codebox}', start) + len(r'\end{codebox}')
+        boundary = (r'''\input{preamble.tex}
+\begin{document}
+\vspace*{\dimexpr\textheight-90pt\relax}\par
+''' + boxes[start:end] + '\n' + r'\end{document}')
+        cls.compile('code-boundary', boundary)
+        cls.compile('code-old', boundary.replace('nobreak=true,', '', 1))
         long=r'''\input{preamble.tex}
 \begin{document}
 \begin{codebox}[frametitle={\code{long.py}}]
@@ -188,6 +197,9 @@ class RuntimeTests(unittest.TestCase):
         a=occurrences(self.pdf('code-old'),'parse(line)'); b=occurrences(self.pdf('code-old'),'line.split')
         self.assertEqual(len(a),1); self.assertEqual(len(b),1)
         self.assertEqual(b[0]['page'],a[0]['page']+1)
+        intact = [occurrences(self.pdf('code-boundary'), s)
+                  for s in ('parser.py', 'parse(line)', 'line.split')]
+        self.assertEqual([[hit['page'] for hit in group] for group in intact], [[2], [2], [2]])
         (self.root/'code-old'/'geometry.json').write_text(json.dumps({'first':a,'second':b},indent=2))
     def test_short_code_keeps_line_numbers_inside_frame(self):
         p=subprocess.run([sys.executable,str(ROOT/'scripts/probe_lstnum.py'),str(self.pdf('code-short')),

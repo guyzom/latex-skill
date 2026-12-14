@@ -240,7 +240,8 @@ class ProjectGeneratorTests(unittest.TestCase):
                                       secondary + 'prose}', source)
                         self.assertEqual(manifest['recipe']['composer_id'], 'paired-full-pages')
                         self.assertEqual(manifest['recipe']['recipe_revision'],
-                                         6 if kind == 'data-report' else 3)
+                                         {'report': 4, 'technical': 3, 'formula-sheet': 4,
+                                          'data-report': 6}[kind])
 
     def test_short_and_specialized_bilingual_bodies_retain_continuous_flow(self):
         for kind in ('note', 'general', 'letter', 'annotated-note'):

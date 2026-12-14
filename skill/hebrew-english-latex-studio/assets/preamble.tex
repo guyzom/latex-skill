@@ -784,6 +784,9 @@
     \ifhllpdf@lstnumbermasked\else
       \let\hllpdf@savedlstnumber\thelstnumber
     \fi
+    % listings builds the hyperlink name from the printed line number.
+    % Keep its per-listing prefix, even when there are no visible digits.
+    \patchcmd{\theHlstnumber}{\thelstnumber}{\arabic{lstnumber}}{}{}%
     \hllpdf@lstnumbermaskedtrue
     \def\thelstnumber{}%
     % The nearest semantic container owns its listing presentation. On exit,
@@ -1031,19 +1034,13 @@
 % island intentionally leaves the fig register set, and a table must never
 % inherit that stale figure height.
 %
-% WHY the anchor stays AT THE ENTRY SPOT and is NOT deferred into the caption
-% paragraph the way \figcap defers it: at \par TeX DROPS a final glue item,
-% and the automatic anchor's smash box sitting BEHIND the interword glue kept
-% that glue alive — so every centered tabular has always sat half a space off
-% true center. Deferring the anchor removed that box and was measured as 982
-% differing glyph records: EVERY tabular line shifted 1.30pt (2.61pt for
-% pattern 7's two minipages) while captions stayed put. Emitting the raised
-% anchor at the old spot — through hyperref's own \Hy@raisedlink, exactly the
-% macro the automatic path uses — keeps the line's node structure, and so the
-% A/B glyph diff at 0, BY CONSTRUCTION. \Hy@raisedlink reads the raise from
-% \HyperRaiseLinkDefault (default \baselineskip = the old mid-table dest); the
-% group-local \edef freezes measured-height+42pt into it, and \smash inside
-% \Hy@raisedlink hides any raise from the line's extent. \HyCnt@ProvideTheH-
+% Keep the anchor on the measured tabular's line. A newline after a bare
+% table can insert a breakable interword space before the zero-width anchor,
+% even through otherlanguage markers. At full width that space can strand
+% the anchor on the following line. Discard just these implicit spaces in
+% \lakin@grabtab, preserving explicit skips and the framed correction below.
+% \Hy@raisedlink smashes the anchor so its raise has no effect on the line
+% dimensions. \HyCnt@ProvideTheH-
 % Counter keeps the dest NAME byte-identical to the automatic one (it defines
 % \theHtbl, which \hyper@makecurrent prefers — without it the first measured
 % caption was named tbl.1 where the automatic path said tbl.0.1, measured).
@@ -1209,6 +1206,17 @@
                    or n.id == WHAT or n.id == DIR) do n = n.prev end
       local HL, VL = node.id('hlist'), node.id('vlist')
       if n and (n.id == HL or n.id == VL) then
+        \iflakintabframed\else
+          local g = n.next
+          local types = node.subtypes('glue')
+          while g do
+            if g.id == GLUE and (types[g.subtype] == 'spaceskip'
+                                 or types[g.subtype] == 'xspaceskip') then
+              g.width, g.stretch, g.shrink = 0, 0, 0
+            end
+            g = g.next
+          end
+        \fi
         tex.setdimen('global', 'lakintabraise', n.height or 0)
       else
         tex.setdimen('global', 'lakintabraise', 0)

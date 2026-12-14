@@ -1,41 +1,179 @@
-% example_topicrail.tex — minimal demo of the "you are here" progress header.
-% Compile (twice) with lualatex AFTER copying preamble.tex + topicrail.tex here:
-%   cp ../assets/preamble.tex ../assets/topicrail.tex .
-%   lualatex example_topicrail.tex && lualatex example_topicrail.tex
-% Expect: no rail on title/TOC/dividers; a 12-dot rail (current dot enlarged +
-% its label bold-blue) on every chapter-opening and body page.
+% example_topicrail.tex — "you are here" progress header.
+% From assets/: bash ../scripts/build.sh example_topicrail.tex
+% Let the build converge: inserting the contents can shift the chapters.
+% Expect no rail on the cover, contents, introduction or part dividers.
+% The first chapter spans two pages with the same active dot. The next
+% chapters advance the marker, all the way to the appendix.
 \input{preamble.tex}
 \input{topicrail.tex}
+\hypersetup{pdftitle={זמן ההמתנה בספרייה — הדגמה של ציר נושאים},pdfauthor={}}
 \STnames{יסודות,נתונים,חשיבה,ממד,הסקה,מידול,עצים,רשתות,הכללה,תרגילים,התמונה,נספחים}
-% knobs you can try:  \STrailangle{30}  \STrailwidth{14}  \STdirLTR
-
-\newcommand{\demofill}{מדע הנתונים הוא תהליך של איסוף, ארגון, חקירה ומידול נתונים כדי לענות על שאלות מהעולם. כל פרק הוא יחידת מידע סגורה הבנויה מרעיון, הגדרה ונוסחה ממוספרת. }
+% Try \STrailangle{30}, \STrailwidth{14} or \STdirLTR.
 
 \begin{document}
-\pagestyle{empty}                 % front matter: no rail
-\begin{titlepage}\centering\vspace*{4cm}
-  {\sffamily\bfseries\Huge דמו — ציר נושאים\par}\end{titlepage}
+% The report title page resets the page counter. Reserve page.1 for the TOC.
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+  \centering\vspace*{4cm}
+  {\sffamily\bfseries\Huge זמן ההמתנה בספרייה\par}\bigskip
+  {\sffamily\Large הדגמה של ציר נושאים\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagestyle{plain} % Number every contents page. The rail starts at part 1.
 \tableofcontents\clearpage
 \chapter*{מבוא}\addcontentsline{toc}{chapter}{מבוא}
-עמוד מבוא (ללא ציר, כי עוד לא נכנסנו לחלק). \demofill \demofill
+כמה זמן נמתין בדלפק ההשאלה? נשתמש בנתונים בדויים כדי לבחון את השאלה
+מכמה זוויות. תחילה נחשב ממוצע ופיזור, ובהמשך ננסה לחזות את זמן ההמתנה
+לפי מספר האנשים בתור.
+
+בראש כל עמוד תוכן מופיע ציר ובו שתים עשרה נקודות. התווית הכחולה מסמנת
+את הנושא הנוכחי. דפדפו בין שני העמודים של הפרק הראשון ושימו לב שהסימון
+נשאר במקומו. כשעוברים לחלק הבא הוא זז נקודה אחת שמאלה.
 
 \clearpage
-\pagestyle{STtopic}               % turn the rail on; \part as usual from here
+\pagestyle{STtopic}
 
-\newcommand{\demopart}[2]{\part{#1}\chapter{#2}\demofill \demofill
-  \begin{equation}E=\textstyle\sum_i p_i x_i.\end{equation}\demofill \demofill \demofill}
+\part{יסודות הסתברותיים}
+\chapter{תוחלת ושונות}
+נניח שזמן ההמתנה $X$ בדקות מקבל שני ערכים בהסתברות שווה.
+מחצית מהמבקרים ממתינים שתי דקות והיתר ממתינים שש דקות.
+מהו זמן ההמתנה הממוצע לאורך ביקורים רבים?
 
-\demopart{יסודות הסתברותיים}{תוחלת ושונות}
-\demopart{נתונים: איסוף וחקירה}{חקירת נתונים}
-\demopart{חשיבה הסתברותית ומלכודותיה}{משפט בייס}
-\demopart{הקטנת ממד}{ניתוח רכיבים ראשיים}
-\demopart{הסקה סטטיסטית}{בדיקת השערות}
-\demopart{מידול חיזוי}{רגרסיה ליניארית}
-\demopart{שיטות מבוססות שכנים ועצים}{עצי החלטה}
-\demopart{רשתות נוירונים ולמידה עמוקה}{ירידת גרדיאנט}
-\demopart{הכללה ולמידה לא־מפוקחת}{הטיה־שונות}
-\demopart{תרגילים פתורים}{תרגיל לדוגמה}
-\demopart{התמונה הגדולה}{מה מחבר את הכל}
+מכפילים כל זמן אפשרי בהסתברות שלו ומחברים את התרומות. התוצאה היא התוחלת.
+\begin{equation}
+  \mu=\mathbb{E}[X]=\sum_i p_i x_i=\tfrac12\cdot 2+\tfrac12\cdot 6=4.
+\end{equation}
+אף מבקר במודל הזה אינו ממתין בדיוק ארבע דקות. אילו כולם המתינו ארבע
+דקות, התוחלת הייתה נשארת זהה. איך אפשר להבחין בין שני המצבים?
+
+\clearpage
+\section*{עד כמה זמני ההמתנה משתנים?}
+כדי למדוד את הפיזור סביב התוחלת, מחשבים את התוחלת של ריבוע הסטייה ממנה.
+זוהי השונות. במודל שלנו שתי הסטיות הן $-2$ ו־$2$ דקות.
+\begin{equation}
+  \sigma^2=\mathbb{E}[(X-\mu)^2]=\tfrac12(2-4)^2+\tfrac12(6-4)^2=4.
+\end{equation}
+השונות נמדדת בדקות בריבוע. מוציאים שורש כדי לקבל את סטיית התקן
+$\sigma=2$ בדקות. כשכל המבקרים ממתינים בדיוק ארבע דקות, כל הסטיות
+מתאפסות ולכן גם סטיית התקן היא אפס.
+
+\part{איסוף נתונים וחקירתם}
+\chapter{מה מודדים בדלפק?}
+נרשום לכל ביקור את מספר הממתינים לפנינו $q$ ואת הזמן בדקות $x$ שחלף
+מרגע שהצטרפנו לתור ועד תחילת השירות. הנה ארבע תצפיות:
+\begin{equation}
+  (q_1,x_1)=(0,2),\quad(q_2,x_2)=(0,2),\quad(q_3,x_3)=(1,6),\quad(q_4,x_4)=(1,6).
+\end{equation}
+שתי תצפיות זהות עשויות לתאר ביקורים שונים. אם נמחק אחת מהן בלי לבדוק
+את מזהה הביקור, נשנה את המשקל של זמן ההמתנה המתאים בחישוב הממוצע.
+
+\part{חשיבה הסתברותית}
+\chapter{משפט בייס}
+נניח שמחצית מהמבקרים ממתינים שש דקות. נסמן המתנה כזאת ב־$D$ והתרעה
+על עומס ב־$A$. המערכת מתריעה בהסתברות $0.9$ בהמתנה ארוכה ובהסתברות
+$0.3$ בהמתנה קצרה. מה הסיכוי להמתנה ארוכה לאחר שניתנה התרעה?
+\begin{equation}
+  P(D\mid A)=\frac{0.9\cdot 0.5}{0.9\cdot 0.5+0.3\cdot 0.5}=0.75.
+\end{equation}
+הערך תלוי בשכיחות ההמתנות הארוכות. אם הן יהיו נדירות יותר, שיעור התרעות
+השווא מתוך כלל ההתרעות יגדל, גם אם ביצועי המערכת בכל קבוצה יישארו זהים.
+
+\part{הקטנת ממד}
+\chapter{ניתוח רכיבים ראשיים}
+נניח ששני חיישנים סופרים תמיד את אותו מספר ממתינים. אחרי שמחסרים מכל
+מדידה את הממוצע של החיישן, כל זוג מדידות הוא מהצורה $(u,u)$.
+\begin{equation}
+  z_1=\frac{u+u}{\sqrt{2}}=\sqrt{2}u,\qquad z_2=\frac{u-u}{\sqrt{2}}=0.
+\end{equation}
+כל השונות נשמרת ברכיב הראשון. במקרה הזה אפשר לשמור ערך אחד לכל ביקור
+ולשחזר ממנו את שתי המדידות הממורכזות במדויק.
+
+\part{הסקה סטטיסטית}
+\chapter{בדיקת השערות}
+נניח שההסתברות להמתנה ארוכה היא חצי ושהביקורים בלתי תלויים.
+בארבעה ביקורים חדשים נמדדה בכל פעם המתנה ארוכה. מה ההסתברות לכך
+לפי ההנחה שלנו?
+\begin{equation}
+  P(\text{\h{ארבע המתנות ארוכות}})=\left(\tfrac12\right)^4=0.0625.
+\end{equation}
+במבחן חד־צדדי שבו בודקים אם ההסתברות עלתה, זו התוצאה הקיצונית ביותר
+האפשרית. ברמת מובהקות של $0.05$ אין די ראיות לדחות את השערת האפס.
+
+\part{מידול חיזוי}
+\chapter{רגרסיה ליניארית}
+נחזור לארבע התצפיות מהדלפק. כאשר אין ממתינים לפנינו זמן ההמתנה הוא
+שתי דקות, וכאשר יש ממתין אחד הוא שש דקות. הישר העובר דרך שתי הנקודות הוא
+\begin{equation}
+  \hat{x}=2+4q.
+\end{equation}
+לשני ממתינים נקבל תחזית של עשר דקות. במדגם לא נצפה תור כזה, ולכן
+עדיין אין לנו דרך לדעת עד כמה התחזית הזאת מדויקת.
+
+\part{שיטות מבוססות עצים}
+\chapter{עץ החלטה}
+אפשר לחזות את זמן ההמתנה גם בעזרת שאלה אחת. האם יש לפנינו מישהו בתור?
+בכל ענף נחזיר את זמן ההמתנה הממוצע של התצפיות המתאימות.
+\begin{equation}
+  \hat{x}=\begin{cases}2 & q=0,\\6 & q\geq 1.\end{cases}
+\end{equation}
+העץ והישר חוזים בדיוק את ארבע התצפיות המקוריות. כשיש שני ממתינים
+העץ חוזה שש דקות והישר חוזה עשר דקות.
+
+\part{אימון רשתות נוירונים}
+\chapter{ירידת גרדיאנט}
+כדי להדגים צעד אחד של אימון, נתחיל במודל עם פרמטר יחיד $b$ שמחזיר
+תחזית קבועה. עבור תצפית של שש דקות נגדיר הפסד $L(b)=(b-6)^2$.
+נתחיל בתחזית של שתי דקות ונבחר קצב למידה $\eta=0.25$.
+\begin{equation}
+  b_1=b_0-\eta L'(b_0)=2-0.25\cdot 2(2-6)=4.
+\end{equation}
+ההפסד ירד מ־$16$ ל־$4$. באימון רשת מחשבים את הנגזרת החלקית ביחס לכל פרמטר
+ומעדכנים את הפרמטרים יחד.
+
+\part{הכללה}
+\chapter{הטיה ושונות}
+נניח שאנו חוזים את זמן ההמתנה הממוצע $\mu$ על סמך מדגם מקרי.
+נסמן את האומדן ב־$T$. שגיאת האמידה הריבועית הממוצעת מתפרקת לשני איברים.
+\begin{equation}
+  \mathbb{E}[(T-\mu)^2]=(\mathbb{E}[T]-\mu)^2+\mathbb{E}[(T-\mathbb{E}[T])^2].
+\end{equation}
+האיבר הראשון הוא ריבוע ההטיה, והשני הוא השונות בין מדגמים.
+למשל, תחזית קבועה של שתי דקות אינה משתנה בין מדגמים, אך היא נמוכה
+בשתי דקות מהתוחלת במודל הראשון.
+
+\part{תרגילים פתורים}
+\chapter{איזה מודל קרוב יותר?}
+\noindent\textbf{שאלה.} מבקר חדש ראה שני ממתינים לפניו והמתין תשע דקות.
+חשבו את השגיאה המוחלטת של הישר ושל עץ ההחלטה בביקור הזה.
+
+\noindent\textbf{פתרון.} נציב $q=2$. הישר חוזה עשר דקות והעץ חוזה שש דקות.
+\begin{equation}
+  |10-9|=1,\qquad |6-9|=3.
+\end{equation}
+הישר קרוב יותר בשתי דקות בביקור הזה. כדי להשוות את המודלים לאורך זמן
+נצטרך לבדוק אותם על ביקורים נוספים.
+
+\part{התמונה הגדולה}
+\chapter{איך משווים תחזיות?}
+נשמור בצד $n$ ביקורים שלא שימשו לאימון. לכל ביקור נשווה את זמן ההמתנה
+בפועל $x_i$ לתחזית $\hat{x}_i$. נחשב לכל מודל את ממוצע השגיאות המוחלטות.
+\begin{equation}
+  M=\frac{1}{n}\sum_{i=1}^{n}|x_i-\hat{x}_i|.
+\end{equation}
+המדד מתקבל בדקות. חשוב לבדוק גם את השגיאה בתורים ארוכים בנפרד.
+אם רוב הביקורים קצרים, ממוצע נמוך עלול להסתיר שגיאות גדולות בשעות העומס.
+
 \appendix
-\demopart{נספחים}{דף נוסחאות}
+\part{נספחים}
+\chapter{דף נוסחאות}
+לזמן המתנה בדיד $X$ נסמן ב־$p_i$ את ההסתברות להמתנה של $x_i$ דקות.
+התוחלת וסטיית התקן נמדדות בדקות.
+\begin{equation}
+  \mu=\sum_i p_i x_i,\qquad \sigma=\sqrt{\sum_i p_i(x_i-\mu)^2}.
+\end{equation}
+עבור $n$ ביקורים שווי משקל, זמן ההמתנה הממוצע במדגם הוא
+\[
+  \bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i.
+\]
+בדוגמה של ארבעת הביקורים מתקבל $\bar{x}=(2+2+6+6)/4=4$.
 \end{document}
