@@ -63,6 +63,7 @@ _XYZ_ARRAY = re.compile(
     r'\[\s*(\d+)\s+\d+\s+R\s*/XYZ\s+'
     rf'({_PDF_NUMBER})\s+({_PDF_NUMBER})\s+({_PDF_NUMBER}|null)\s*\]\Z'
 )
+_DESTINATION_PAGE = re.compile(r'\[\s*(\d+)\s+\d+\s+R\s*/')
 _PDF_REFERENCE = re.compile(r'(\d+)\s+\d+\s+R\Z')
 
 
@@ -71,8 +72,80 @@ def finite_number(value: object) -> bool:
         and math.isfinite(value)
 
 
+@dataclass(frozen=True)
+class DirectDestination:
+    page: int
+    array: str
+
+
+def direct_destination(
+    doc: fitz.Document, xref: int, page_numbers: dict[int, int],
+    surface: str, location: str, hard: list[Finding],
+) -> DirectDestination | None:
+    """Check the actual local destination before relying on MuPDF's page index.
+
+    MuPDF can silently map a non-page reference to the first page and omit
+    links with null destinations altogether. Named targets have a separate
+    name-tree check. External actions, including GoToR, use different syntax.
+    """
+    try:
+        action = doc.xref_get_key(xref, 'A/S')
+        if action == ('name', '/GoTo'):
+            kind, value = doc.xref_get_key(xref, 'A/D')
+        elif action[0] == 'null' and 'Dest' in doc.xref_get_keys(xref):
+            kind, value = doc.xref_get_key(xref, 'Dest')
+        else:
+            return None
+        seen: set[int] = set()
+        while kind == 'xref':
+            reference = _PDF_REFERENCE.fullmatch(value.strip())
+            if reference is None:
+                raise ValueError('malformed indirect destination')
+            reference_xref = int(reference[1])
+            if reference_xref in seen or len(seen) >= 16:
+                raise ValueError('cyclic or excessively indirect destination')
+            seen.add(reference_xref)
+            value = doc.xref_object(reference_xref, compressed=True).strip()
+            if value.startswith(('/', '(')) or (value.startswith('<') and not value.startswith('<<')):
+                return None  # indirect name or string
+            kind = 'xref' if _PDF_REFERENCE.fullmatch(value) else 'array'
+        if kind in ('name', 'string'):
+            return None
+        match = _DESTINATION_PAGE.match(value) if kind == 'array' else None
+        if match is None or int(match[1]) not in page_numbers:
+            raise ValueError('local destination lacks a reference to a page in the page tree')
+        return DirectDestination(page_numbers[int(match[1])], value)
+    except (ValueError, RuntimeError, IndexError) as exc:
+        hard.append(Finding(f"{surface}-TARGET-OBJECT-INVALID", f"{location}: {exc}"))
+        return None
+
+
+def action_kind_and_page(details: dict, destination: DirectDestination | None) -> tuple:
+    # PyMuPDF reports direct Fit* views as LINK_NAMED with a one-based string
+    # page. Only a validated array distinguishes these from genuine names.
+    if (destination and details.get('kind') == fitz.LINK_NAMED
+            and details.get('nameddest') is None):
+        return fitz.LINK_GOTO, destination.page
+    return details.get('kind'), details.get('page')
+
+
+def bookmark_view(details: dict, destination: DirectDestination | None) -> tuple:
+    """Compare the actual view even when two names alias one XYZ target."""
+    # Named outline points use PDF coordinates. Compare them with the
+    # original array, since MuPDF transforms direct points for display.
+    if destination is not None:
+        match = _XYZ_ARRAY.fullmatch(destination.array)
+        if match:
+            zoom = 0.0 if match[4] == 'null' else float(match[4])
+            return ('XYZ', float(match[2]), float(match[3]), zoom)
+        return ('direct', destination.array)
+    if details.get('nameddest') and details.get('to') is not None:
+        return ('XYZ', *details['to'], details.get('zoom', 0.0))
+    return ('named', details.get('dest') or details.get('nameddest'))
+
+
 def direct_xyz_position(
-    doc: fitz.Document, details: dict[str, object],
+    details: dict[str, object], destination: DirectDestination | None,
 ) -> tuple[tuple[float, float] | None, float | None]:
     """Read a concrete direct XYZ action without mistaking another view mode.
 
@@ -81,29 +154,14 @@ def direct_xyz_position(
     view semantics in the high-level point representation. These actions remain
     subject to the ordinary page checks, but cannot cover a concrete XYZ route.
     """
-    xref = details.get('xref')
-    if not is_page_number(xref) or xref <= 0:
-        return None, None
     try:
-        kind, value = doc.xref_get_key(xref, 'A/D')
-        if kind == 'null':
-            kind, value = doc.xref_get_key(xref, 'Dest')
-        seen: set[int] = set()
-        while kind == 'xref':
-            reference = _PDF_REFERENCE.fullmatch(value.strip())
-            if reference is None:
-                return None, None
-            reference_xref = int(reference[1])
-            if reference_xref in seen or len(seen) >= 16:
-                return None, None
-            seen.add(reference_xref)
-            value = doc.xref_object(reference_xref, compressed=True).strip()
-            kind = 'xref' if _PDF_REFERENCE.fullmatch(value) else 'array'
-        match = _XYZ_ARRAY.fullmatch(value.strip()) if kind == 'array' else None
+        if destination is None:
+            return None, None
+        match = _XYZ_ARRAY.fullmatch(destination.array)
         point, zoom = details.get('to'), details.get('zoom')
         target_page = details.get('page')
         if match is None or not is_page_number(target_page) \
-                or int(match[1]) != doc.page_xref(target_page) \
+                or destination.page != target_page \
                 or not finite_number(zoom) or zoom < 0:
             return None, None
         coordinates = tuple(point)
@@ -259,6 +317,10 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"ERROR: cannot open {path}: {exc}")
         return 2
+    if not doc.is_pdf:
+        print(f"ERROR: expected a PDF document: {path}")
+        doc.close()
+        return 2
     if doc.needs_pass:
         print(f"ERROR: cannot inspect encrypted PDF without a password: {path}")
         doc.close()
@@ -271,6 +333,11 @@ def main(argv: list[str] | None = None) -> int:
         toc = doc.get_toc(simple=False)
         pages = doc.page_count
         metadata = doc.metadata or {}
+        try:
+            page_numbers = {doc.page_xref(i): i for i in range(pages)}
+        except (RuntimeError, ValueError, IndexError) as exc:
+            print(f"ERROR: cannot inspect PDF page tree: {exc}")
+            return 2
 
         previous_level = 0
         previous_entry = None
@@ -301,13 +368,6 @@ def main(argv: list[str] | None = None) -> int:
                     f"outline entry {index} points to page {simple_page}, PDF has "
                     f"{pages} pages",
                 ))
-            current = (level, title, simple_page)
-            if previous_entry == current:
-                hard.append(Finding(
-                    "BOOKMARK-DUPLICATE-ADJACENT",
-                    f"outline entry {index} duplicates the preceding entry "
-                    f"{current!r}",
-                ))
             if "\ufffd" in title or "\x00" in title:
                 hard.append(Finding(
                     "BOOKMARK-TITLE-CORRUPT",
@@ -315,10 +375,18 @@ def main(argv: list[str] | None = None) -> int:
                 ))
 
             details = entry[3] if len(entry) >= 4 and isinstance(entry[3], dict) else {}
-            kind = details.get("kind")
-            target_page = details.get("page")
             named_destination = details.get("nameddest")
             location = f"outline entry {index} ({title!r})"
+            destination = direct_destination(
+                doc, details['xref'], page_numbers, 'BOOKMARK', location, hard,
+            ) if details.get('xref') else None
+            kind, target_page = action_kind_and_page(details, destination)
+            current = (level, title, simple_page, bookmark_view(details, destination))
+            if previous_entry == current:
+                hard.append(Finding(
+                    "BOOKMARK-DUPLICATE-ADJACENT",
+                    f"{location} duplicates the preceding entry and its destination",
+                ))
             if kind not in {fitz.LINK_GOTO, fitz.LINK_NAMED}:
                 hard.append(Finding(
                     "BOOKMARK-ACTION-NONINTERNAL",
@@ -331,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"{location} has a named GoTo action without a destination name",
                     ))
                 direct = kind == fitz.LINK_GOTO and named_destination is None
-                point, zoom = direct_xyz_position(doc, details) if direct else (None, None)
+                point, zoom = direct_xyz_position(details, destination) if direct else (None, None)
                 action = InternalAction(
                     surface="bookmark",
                     location=location,
@@ -359,7 +427,18 @@ def main(argv: list[str] | None = None) -> int:
 
         for source_page in range(pages):
             try:
-                links = doc[source_page].get_links()
+                page = doc[source_page]
+                # get_links() can drop a broken GoTo and strip xrefs from
+                # the other links, so inspect all Link objects independently.
+                destinations = {
+                    xref: direct_destination(
+                        doc, xref, page_numbers, 'LINK',
+                        f"link on physical page {source_page + 1} (xref {xref})", hard,
+                    )
+                    for xref, subtype, _ in page.annot_xrefs()
+                    if subtype == fitz.PDF_ANNOT_LINK and xref > 0
+                }
+                links = page.get_links()
             except Exception as exc:  # noqa: BLE001
                 print(
                     f"ERROR: cannot inspect links on physical page "
@@ -367,13 +446,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             for link_index, link in enumerate(links, 1):
-                kind = link.get("kind")
                 xref = link.get("xref")
                 location = (
                     f"link {link_index} on physical page {source_page + 1} "
                     f"(xref {xref})"
                 )
                 named_destination = link.get("nameddest")
+                destination = destinations.get(xref)
+                kind, target_page = action_kind_and_page(link, destination)
                 if kind == fitz.LINK_NONE:
                     hard.append(Finding(
                         "LINK-ACTION-MISSING",
@@ -388,13 +468,11 @@ def main(argv: list[str] | None = None) -> int:
                             f"{named_destination!r} with link kind {kind!r}",
                         ))
                     direct = kind == fitz.LINK_GOTO and named_destination is None
-                    point, zoom = direct_xyz_position(doc, link) if direct else (None, None)
+                    point, zoom = direct_xyz_position(link, destination) if direct else (None, None)
                     action = InternalAction(
                         surface="link",
                         location=location,
-                        target_page=(
-                            link.get("page") if is_page_number(link.get("page")) else None
-                        ),
+                        target_page=target_page if is_page_number(target_page) else None,
                         named_destination=(
                             str(named_destination) if named_destination is not None else None
                         ),
