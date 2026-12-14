@@ -34,6 +34,7 @@
   {\large\bfseries\noindent #1\par}\smallskip}
 % (No \setcounter{chapter} hack needed: \tabcap prints "טבלה N:"
 %  while no \chapter exists, and "טבלה C.N" once chapters start.)
+\hypersetup{pdftitle={מאגר תבניות טבלאות}}
 \begin{document}
 
 {\LARGE\bfseries\noindent מאגר תבניות טבלאות\par}\medskip
@@ -235,7 +236,7 @@ $A$ & $B$ & $A \wedge B$ & $A \vee B$\\
 % |           group the reader should meet FIRST lands rightmost
 % |           (here: לפני before אחרי).
 % +----------------------------------------------------------------
-\patternheading{6. כותרות מקובצות (\en{multicolumn} + \en{cmidrule})}
+\patternheading{6. כותרות מקובצות (\en{multicolumn + cmidrule})}
 \begin{center}
 \begin{otherlanguage}{english}
 \begin{tabular}{@{}cccc r@{}}
@@ -270,8 +271,8 @@ $A$ & $B$ & $A \wedge B$ & $A \vee B$\\
 \toprule
 \h{\textbf{ערך}} & \h{\textbf{פרמטר}}\\
 \midrule
-\en{$10^{16}$} & \en{$N_A$}\\
-\en{$300$K} & \h{טמפרטורה}\\
+$10^{16}\punit{cm^{-3}}$ & \h{ריכוז מקבלים $N_A$}\\
+$300\punit{K}$ & \h{טמפרטורה}\\
 \bottomrule
 \end{tabular}
 \end{otherlanguage}
@@ -282,13 +283,13 @@ $A$ & $B$ & $A \wedge B$ & $A \vee B$\\
 \toprule
 \h{\textbf{ערך}} & \h{\textbf{פרמטר}}\\
 \midrule
-\en{$10^{12}$} & \en{$n_i$}\\
-\en{$1.1$eV} & \h{פער אסור}\\
+$10^{10}\punit{cm^{-3}}$ & \h{ריכוז עצמי $n_i$}\\
+$1.1\punit{eV}$ & \h{פער אסור}\\
 \bottomrule
 \end{tabular}
 \end{otherlanguage}
 \end{minipage}
-\tabcap{זוג טבלאות במיניפייג׳ים: המוצהר ראשון נוחת מימין — הפוך מעמודות.}
+\tabcap{נתוני דוגמה למוליך למחצה. הטבלה הראשונה בקוד מופיעה מימין.}
 \end{center}
 \bigskip
 
@@ -307,11 +308,11 @@ $A$ & $B$ & $A \wedge B$ & $A \vee B$\\
 \hline
 \h{\textbf{ג}} & \h{\textbf{ב}} & \h{\textbf{א}} & \\
 \hline
-\en{7} & \en{4} & \en{0} & \h{\textbf{א}}\\
+\en{6} & \en{4} & \en{0} & \h{\textbf{א}}\\
 \hline
 \en{2} & \en{0} & \en{4} & \h{\textbf{ב}}\\
 \hline
-\en{0} & \en{2} & \en{7} & \h{\textbf{ג}}\\
+\en{0} & \en{2} & \en{6} & \h{\textbf{ג}}\\
 \hline
 \end{tabular}
 \end{otherlanguage}
@@ -414,6 +415,8 @@ while short values and formulas retain their own widths. Choose another count
 or a list when it communicates the information better.
 \begin{center}
 \begin{otherlanguage}{english}
+% Keep ordinary line endings after both environments: the anchor must
+% reach the top rule even when the table occupies the full line.
 \begin{tabular}{@{}rlrc>{\raggedright\arraybackslash}p{\dimexpr\linewidth-7.1cm\relax}@{}}
 \toprule
 \textbf{ID} & \textbf{Standard} & \textbf{Value} & \textbf{Model} & \textbf{Explanation}\\

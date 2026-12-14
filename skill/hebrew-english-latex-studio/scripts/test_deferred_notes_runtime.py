@@ -172,7 +172,9 @@ class DeferredNotesRuntime(unittest.TestCase):
                 target=names['hllnote.'+key]; self.assertEqual(target['page'],0)
                 hit=d[0].search_for(token)[0]
                 y=d[0].rect.height-target['to'][1]
-                self.assertLessEqual(abs(y-hit.y0),14,(key,y,hit))
+                # At high zoom the first line must stay below the viewport top.
+                self.assertLessEqual(y, hit.y0 + .5, (key, y, hit))
+                self.assertGreaterEqual(y, hit.y0 - 14, (key, y, hit))
                 self.assertTrue(0 <= target['to'][0] <= d[0].rect.width)
             self.assertNotIn('hllnote.unused',names)
             later=[l for l in d[1].get_links() if l.get('nameddest','').startswith('hllnote.')]

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 # Original project code; scope and terms: ../LICENSING.md.
-"""Direct source controls for heading expressions and numbering depth."""
+"""Direct source controls for headings, numbering and shipped examples."""
 from __future__ import annotations
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -194,6 +195,29 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn('$c^n-Z$',text)
         self.assertNotIn('$c^n$-$Z$',text)
         self.assertEqual(split_math_findings(text),[])
+        # The prose, equation and final period must share one LTR run.
+        self.assertRegex(text, r'\\en\{the energy is \$E_n=[^$]+\$\.\}')
+
+    def test_binary_search_listing_terminates_on_hits_and_misses(self):
+        boxes = (ROOT/'assets/example_boxes.tex').read_text(encoding='utf-8')
+        listings = re.findall(r'\\begin\{lstlisting\}[^\n]*\n(.*?)\\end\{lstlisting\}', boxes, re.S)
+        examples = [code for code in listings if 'def binary_search(' in code]
+        self.assertEqual(len(examples), 1)
+        # Run the printed listing with a deadline in case a bound stops advancing.
+        probes = """
+for values in ([], [3], [1, 3, 5], [1, 3, 5, 7]):
+    for target in range(9):
+        expected = values.index(target) if target in values else None
+        assert binary_search(values, target) == expected, (values, target)
+assert binary_search([1, 3, 3, 5], 3) in (1, 2)
+"""
+        try:
+            result = subprocess.run([sys.executable, '-I', '-S', '-'], input=examples[0] + probes,
+                                    capture_output=True, text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            self.fail('binary_search did not terminate; check both bound updates')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_short_code_is_explicitly_atomic_not_all_codeboxes(self):
         example=(ROOT/'assets/example_boxes.tex').read_text()
         self.assertIn(r'\begin{codebox}[nobreak=true,frametitle={\code{parser.py}}]',example)

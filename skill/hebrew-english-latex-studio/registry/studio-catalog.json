@@ -223,7 +223,7 @@
     },
     {
       "id": "report",
-      "recipe_revision": 3,
+      "recipe_revision": 4,
       "title": {
         "he": "דוח",
         "en": "Report"
@@ -233,7 +233,7 @@
         {
           "language": "hebrew",
           "asset_path": "assets/starter_report.tex",
-          "sha256": "9e58d2509855b92e4e3b2ada5b2cf9e354bcb0d2f1be309e427b7043c41a2009",
+          "sha256": "daa52b475072580c3dc4e750410aa695adf2d5ff416cec77f5bd891fd8707655",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -245,7 +245,7 @@
         {
           "language": "english",
           "asset_path": "assets/starter_report_english.tex",
-          "sha256": "dd27b76be2538838a0296c6d2385316c65b6dcecc0b12d59208e6b0e6b5f690c",
+          "sha256": "b0f95c0266478d45c06c140bba119bbe6ee907d9263c7c12186f0bd208d2aea4",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -351,7 +351,7 @@
     },
     {
       "id": "formula-sheet",
-      "recipe_revision": 3,
+      "recipe_revision": 4,
       "title": {
         "he": "דף נוסחאות",
         "en": "Formula sheet"
@@ -361,7 +361,7 @@
         {
           "language": "hebrew",
           "asset_path": "assets/starter_formula_sheet.tex",
-          "sha256": "2be5edb55e3cc1bb063bb69e5a9089c11293190d2b553ad7214457666552e3cb",
+          "sha256": "e370796c252f1b2ddcbce688c4d81215700e6911073f3c07e787a233a9345133",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -373,7 +373,7 @@
         {
           "language": "english",
           "asset_path": "assets/starter_formula_sheet_english.tex",
-          "sha256": "7152ba51cdb22b7b4d9bc77cdc6422ebd366aa83941713a4fe796a069d2987e8",
+          "sha256": "5a74df29c55c846c3a474dbbe3e1e5e4fd874bf75daff9d80a7d470704647df5",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -551,7 +551,7 @@
     },
     {
       "id": "paper",
-      "recipe_revision": 3,
+      "recipe_revision": 4,
       "title": {
         "he": "מאמר אקדמי",
         "en": "Academic paper"
@@ -561,7 +561,7 @@
         {
           "language": "hebrew",
           "asset_path": "assets/starter_paper.tex",
-          "sha256": "2e0ba8880c93a39a14002a4e6d843e4f2ffa89954dfec269cc31bc7213f251d7",
+          "sha256": "d3e0f6a728a5a5452dde75db81463536f1395d73c8298bf23575b7b64b37db0b",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -574,7 +574,7 @@
         {
           "language": "english",
           "asset_path": "assets/starter_paper_english.tex",
-          "sha256": "2f26c015d2449585e5a1dd2d3d902fb6a5ec7b8a7be62011ceaf41642f616f6c",
+          "sha256": "dbc2279378e841d62f57f2c4d183ee766ed408c15de0a9677516cea688ba96f4",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "11pt,a4paper",
@@ -673,7 +673,7 @@
     },
     {
       "id": "reference-compact",
-      "recipe_revision": 3,
+      "recipe_revision": 4,
       "title": {
         "he": "דף עזר צפוף",
         "en": "Compact reference"
@@ -685,7 +685,7 @@
         {
           "language": "hebrew",
           "asset_path": "assets/starter_reference_sheet.tex",
-          "sha256": "61c1a900448e43eb158f8a4b7381cfe3f70675ce1e86039260ad49f0b7362b78",
+          "sha256": "1c75e9c08f3224ff243e0d14726be358e2c72579974b568fcf1771fad858955c",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "10pt,a4paper",
@@ -707,7 +707,7 @@
         {
           "language": "english",
           "asset_path": "assets/starter_reference_sheet_english.tex",
-          "sha256": "0686f7da19d4c5b1bfe098b4be3eae9b5679e6324c855f8272e79038f75c8e36",
+          "sha256": "34babb77a2415e04a89e64ae2f95707f4160fdae950c8d6fd8fcf9826bce3f17",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "10pt,a4paper",
@@ -813,7 +813,7 @@
     },
     {
       "id": "reference-readable",
-      "recipe_revision": 3,
+      "recipe_revision": 4,
       "title": {
         "he": "דף עזר קריא",
         "en": "Readable reference"
@@ -825,7 +825,7 @@
         {
           "language": "hebrew",
           "asset_path": "assets/starter_reference_sheet.tex",
-          "sha256": "61c1a900448e43eb158f8a4b7381cfe3f70675ce1e86039260ad49f0b7362b78",
+          "sha256": "1c75e9c08f3224ff243e0d14726be358e2c72579974b568fcf1771fad858955c",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "10pt,a4paper",
@@ -847,7 +847,7 @@
         {
           "language": "english",
           "asset_path": "assets/starter_reference_sheet_english.tex",
-          "sha256": "0686f7da19d4c5b1bfe098b4be3eae9b5679e6324c855f8272e79038f75c8e36",
+          "sha256": "34babb77a2415e04a89e64ae2f95707f4160fdae950c8d6fd8fcf9826bce3f17",
           "declared_hooks": {
             "lakitdocumentclass": "article",
             "lakitclassoptions": "10pt,a4paper",

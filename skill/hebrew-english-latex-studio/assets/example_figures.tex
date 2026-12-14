@@ -8,30 +8,31 @@
 % By design it exercises every mixed-direction edge that hides a bug, so a regression is
 % VISIBLE on the page rather than silent:
 %   - a TikZ node mixing Hebrew + Latin + parens (must read forward, not UPC)
-%   - bare-Latin TikZ nodes inside the LTR island (Datapath, Control)
+%   - bare-Latin TikZ nodes inside the LTR island (Instruction Memory, Register File)
 %   - a code listing INSIDE a box (must sit inside the border, not spill left)
 %   - a \code{} frametitle with a trailing ';' (must stay at the end)
 %   - gershayim ״ quotes (must be symmetric, not “ ”)
 %   - a Hebrew label under a brace via \text{\h{...}} (math-mode escape)
 % ============================================================================
 \input{preamble.tex}
+\lakitpdftitle{דיאגרמות, קוד וגרפים — דוגמאות במבנה המחשב}
 
 \begin{document}
 
-\begin{center}\Large\textbf{\h{בדיקת דיאגרמות, קוד וגרשיים}}\end{center}
+\begin{center}\Large\textbf{רכיבי המעבד וזרימת הבקרה}\end{center}
 
 \noindent
-זוהי בדיקת עשן ל\textbf{כיוון מעורב}. אם תווית לטינית בדיאגרמה יוצאת הפוכה
-(למשל ״\en{Datapath}״ כ-\en{htapataD}), או שסוגריים שוקפו, או שהקוד חורג מהמסגרת —
-משהו בפרמבל נשבר. גרשיים כאן צריכים להיראות סימטריים: ״כך״, לא בסגנון אנגלי.
+במודל פשוט של מעבד מבחינים בין שני רכיבים.
+״נתיב הנתונים״ מבצע פעולות על ערכים, ו״יחידת הבקרה״ קובעת אילו פעולות יבוצעו.
+המעבד קורא מן הזיכרון וכותב אליו.
 
 % ---- (1) mixed-label TikZ diagram: Hebrew + \en-isolated Latin + bare Latin --
-\subsection*{\h{דיאגרמת רכיבים — תוויות מעורבות}}
+\subsection*{המעבד והזיכרון}
 \begin{tikzpic}
 \begin{tikzpicture}[font=\small,>={Latex[length=2.5mm]}]
   \node[draw,thick,rounded corners,fill=cBlueBg,minimum width=4.4cm,minimum height=2.4cm] (cpu) {};
   \node[anchor=north,font=\small\bfseries] at (cpu.north) {\h{מעבד \en{(CPU)}}};   % \en isolates (CPU)
-  \node[draw,fill=cPurpleBg,rounded corners,minimum width=1.7cm,minimum height=0.8cm] (dp) at ($(cpu.center)+(-0.95,-0.2)$) {\en{Datapath}};  % bare Latin in LTR island
+  \node[draw,fill=cPurpleBg,rounded corners,minimum width=1.7cm,minimum height=0.8cm] (dp) at ($(cpu.center)+(-0.95,-0.2)$) {\en{Datapath}};
   \node[draw,fill=cAmberBg,rounded corners,minimum width=1.5cm,minimum height=0.8cm] (ct) at ($(cpu.center)+(1.0,-0.2)$) {\en{Control}};
   \node[draw,thick,rounded corners,fill=cGreenBg,minimum width=2.4cm,minimum height=1.1cm,right=2.2cm of cpu] (mem) {\h{זיכרון}};
   \draw[<->,thick] (cpu.east) -- (mem.west);
@@ -39,7 +40,9 @@
 \end{tikzpic}
 
 % ---- (2) multi-line node needs align=center -------------------------------
-\subsection*{\h{צומת רב-שורתי}}
+\subsection*{בחירת אוגרים לפי שדות הפקודה}
+\noindent שדות מסוימים בפקודה הנקראת מזיכרון הפקודות מזהים את האוגרים
+שמהם המעבד יקרא נתונים. החץ מציין את כיוון העברת מזהי האוגרים.
 \begin{tikzpic}
 \begin{tikzpicture}[font=\footnotesize,node distance=8mm,>={Latex[length=2mm]}]
   \node[draw,thick,rounded corners,fill=cBlueBg,align=center] (a) {Instruction\\Memory};
@@ -49,9 +52,12 @@
 \end{tikzpic}
 
 % ---- (3) code listing INSIDE a box, with a \code{} frametitle --------------
-\subsection*{\h{רשימת קוד בתוך קופסה}}
-\begin{exbox}[frametitle={\h{דוגמה} — \code{if (i==j) f=g+h; else f=g-h;}}]
-\h{המשתנים} \en{\code{f}, \code{g}} \h{שמורים ברגיסטרים} \en{\code{\$s0}, \code{\$s1}}:
+\subsection*{מימוש תנאי באסמבלי}
+\noindent נשתמש במודל לימודי של \en{MIPS} ללא חריץ השהיה בקפיצות.
+נניח שהתוצאה נכנסת בטווח של מספר שלם מסומן בן $32$ סיביות.
+\begin{exbox}[nobreak=true,frametitle={דוגמה — \code{if (i==j) f=g+h; else f=g-h;}}]
+המשתנים \en{\code{f}, \code{g}, \code{h}, \code{i}, \code{j}} שמורים באוגרים
+\en{\code{\$s0}, \code{\$s1}, \code{\$s2}, \code{\$s3}, \code{\$s4}} בהתאמה.
 \begin{asmblock}
 \begin{lstlisting}[style=asm]
       bne  $s3, $s4, Else   # if (i != j) skip the then-part
@@ -61,49 +67,61 @@ Else: sub  $s0, $s1, $s2    # f = g - h
 Exit:
 \end{lstlisting}
 \end{asmblock}
-\h{הפס הכחול נשאר בתוך המסגרת; מספרי שורות מושבתים כאן בכוונה כדי שלא ייחתכו.}
+כאשר הערכים שווים, המעבד מבצע חיבור ומדלג על החיסור.
+אחרת הוא קופץ ישירות להוראת החיסור.
 \end{exbox}
 
 % ---- (3b) keybox: per-step lines + assignments as clean \code{} units ------
-\subsection*{\h{הצבות בקרה כיחידות} \code{name=val}}
-\begin{keybox}[frametitle={\code{add \$rd,\$rs,\$rt}}]
-\textbf{\en{ID}:} \h{קרא} \en{\code{\$rs}, \code{\$rt}}.\\
-\textbf{\en{EX}:} \h{ה-ALU מחשב} \code{\$rs + \$rt}.\\[3pt]
+\clearpage
+\begin{center}\Large\textbf{אותות בקרה ומדדי ביצועים}\end{center}
+\subsection*{הוראת חיבור במעבד עם צינור עיבוד}
+\noindent במודל הקלאסי של \en{MIPS} הוראת חיבור קוראת שני אוגרי מקור
+וכותבת את הסכום לאוגר יעד. הסימונים הבאים מתארים את תפקידי השדות בפקודה.
+\begin{keybox}[nobreak=true,frametitle={\code{add \$rd,\$rs,\$rt}}]
+\textbf{פענוח \en{(ID)}.} קוראים את האוגרים \en{\code{\$rs}, \code{\$rt}}.\\
+\textbf{ביצוע \en{(EX)}.} היחידה החשבונית מחשבת את הסכום \code{\$rs + \$rt}.\\
+\textbf{כתיבה \en{(WB)}.} כותבים את התוצאה לאוגר \code{\$rd} אם לא אירעה גלישה.\\[3pt]
 % v3.42.0: a 2+ name=value list is STRUCTURE, not a prose island (it would
 % tear at an internal space -> BREAKABLE-VALUE-ISLAND). Own \codeline:
 \textbf{\h{אותות בקרה:}}
 \codeline{RegDst=1, ALUOp=10, RegWrite=1}
 \end{keybox}
-\noindent\h{רשימת רגיסטרים כיחידה:} \code{\$imm1/\$imm2}.\\
-\h{ביטוי בסוגריים שכולו לטיני:} \en{(R-type, funct = 34, \texttt{\$t0}=8)}.\\
-% Latin token before "(" in Hebrew mirrors the parens -> \en{} the paren:
-\h{ראשי-תיבות לפני סוגר:} \textbf{CPI} \en{(Cycles Per Instruction)};\quad
-\h{כותרת:} \en{R (Register)}.\quad
-% Hebrew before "(" is already fine -- do NOT wrap:
-\h{עברית לפני סוגר תקין:} \h{צנרת} (pipelining).\\
-% multi-item code list in parens prints reversed unless wrapped as one LTR run:
-\h{רשימת קוד:} \en{(\texttt{addi}, \texttt{lw}, \texttt{sw})}.\\
-% MIPS addressing: in v3.7 \texttt is LTR-isolated, so parens inside it are safe
-% even with plain \texttt{}. \code{} (shown here) is the explicit alias.
-\h{מיעון \en{MIPS} עם סוגריים (\en{\textbackslash texttt} בטוח מ-3.7):}
-\code{lw \$t0,0(\$s0)} \h{ובכתיבה בסוגריים} (\code{lw \$2,20(\$1)}) \h{— תקין.}
+\noindent במודל זה האות \code{RegDst} בוחר את שדה היעד, והאות \code{RegWrite}
+מאפשר כתיבה. הצירוף \code{ALUOp=10} מציין שבחירת הפעולה תלויה בשדה
+\code{funct}. ערכו העשרוני בחיבור הוא $32$ ובחיסור $34$.
 
-% ---- (4) the six boxes + gershayim in prose -------------------------------
-\begin{defbox}[frametitle={\h{הגדרה — בדיקת קופסה}}]
-\h{קופסת הגדרה. מונח לטיני בתוך עברית כמו} \en{cache} \h{לא אמור לצאת tofu.}
+\subsection*{אוגרים וכתובות בזיכרון}
+\noindent הוראת החיבור היא מסוג \en{R (Register)}.
+פקודות אחרות כוללות בשדותיהן גם ערך מיידי
+\en{(\texttt{addi}, \texttt{lw}, \texttt{sw})}.
+למשל, פקודת הטעינה \code{lw \$t0,0(\$s0)} קוראת מילה מהכתובת
+השמורה באוגר \code{\$s0}. לפעמים נוח להציג את ההיסט במפורש
+לצד ההסבר (\code{lw \$t0,20(\$s0)}).
+
+% ---- (4) keep the acronym and expansion in one English span ----------------
+\begin{defbox}[frametitle={מחזורי שעון לפקודה}]
+המדד \en{\textbf{CPI} (Cycles Per Instruction)} הוא מספר מחזורי השעון
+הממוצע לפקודה. מחשבים אותו בחלוקת מספר המחזורים הכולל במספר הפקודות שבוצעו.
 \end{defbox}
-\begin{notebox}[frametitle={\h{הערה}}]
-\h{גרשיים עבריים: ״מקרה שכיח״ צריך להיראות סימטרי.}
+\begin{notebox}[frametitle={זמן ריצה}]
+להשוואה בין שתי תוכניות צריך להביא בחשבון גם את מספר הפקודות ואת משך
+מחזור השעון. ערך נמוך יותר של \en{CPI} לבדו אינו מבטיח זמן ריצה קצר יותר.
 \end{notebox}
 
 % ---- (5) math-mode escape: Hebrew label under a brace ---------------------
-\subsection*{\h{תווית עברית במתמטיקה}}
+\subsection*{זמן מיקום הראש בדיסק מכני}
+\noindent לפני קריאת נתונים מדיסק מכני הראש נע אל המסילה המתאימה,
+ואז ממתינים עד שהמגזר המבוקש יגיע מתחתיו. הזמן עד תחילת העברת הנתונים הוא
 \[ T \;=\; \underbrace{T_{\mathrm{seek}}}_{\text{\h{הזזת ראש}}}
         \;+\; \underbrace{T_{\mathrm{rot}}}_{\text{\h{סיבוב}}}. \]
 % ---- (6) pgfplots: a CORRECT axis — note the mandatory \end{axis} ----------
 % (If you omit \end{axis}, you get "Extra }" cascading to a far-away
 % \end{otherlanguage}; check_bidi_figures.py flags the unclosed line.)
-\subsection*{\h{גרף pgfplots — תבנית תקינה}}
+\clearpage
+\begin{center}\Large\textbf{השוואת עלויות וקבלת החלטות}\end{center}
+\subsection*{קצב הגידול של מספר הפעולות}
+\noindent נשווה שני מודלים למספר הפעולות כתלות בגודל הקלט $n$.
+העקומות מחברות בין הערכים עבור גדלים שלמים כדי להמחיש את המגמה.
 \begin{tikzpic}
 \begin{tikzpicture}
 \begin{axis}[width=9cm,height=5cm,xlabel={$n$},ylabel={$T(n)$},
@@ -118,27 +136,34 @@ Exit:
 % Put \label FIRST, inside the argument, so it binds to the fig counter (a
 % manual gray "איור:" line with a \label inside binds to the last equation
 % instead — the v3.34 MANUAL-FIG-CAPTION defect).
-\figcap{\label{fig:growth}\h{קצב גדילה:} $n^2$ \h{מול} $2^n$ \h{בסקאלה לינארית.}}
-\noindent\h{הגרף שלמעלה (איור~\ref{fig:growth}) ממחיש את הפער האקספוננציאלי.}
+\figcap{\label{fig:growth}השוואת מספר הפעולות $n^2$ ו־$2^n$ בסולם ליניארי.}
+\noindent באיור~\ref{fig:growth} שתי העקומות נפגשות כאשר $n=2$ וכאשר $n=4$.
+בגודל קלט $8$ הפער כבר ניכר. המודל הריבועי דורש $64$ פעולות, ואילו
+המודל המעריכי דורש $256$ פעולות.
 
 % ---- (7) decision tree: per-LEVEL sibling distance (or nodes overlap) ------
 % A `child` tree uses ONE sibling distance for all levels by default, so a deep
 % node and a shallow leaf collide. Set `level N/.style={sibling distance=…}`
 % per level (wider near the root). Hebrew node text in \h{}, math is fine; the
 % yes/no edge labels are bare Latin in the LTR `tikzpic` island.
-\subsection*{\h{עץ החלטה — מרווח אחים לפי רמה}}
+\subsection*{בחירת שיטת חיפוש}
+\noindent נניח שבוחרים בין חיפוש סדרתי לחיפוש בינארי עבור שאילתה יחידה.
+במערך ממוין אפשר לדלג ישירות לאיבר האמצעי.
+ברשימה מקושרת, לעומת זאת, הגישה אליו מחייבת מעבר בין חוליות.
 \begin{tikzpic}
-\begin{tikzpicture}[every node/.style={font=\small},level distance=15mm,
-  level 1/.style={sibling distance=46mm},
-  level 2/.style={sibling distance=26mm},
+\begin{tikzpicture}[every node/.style={font=\small},level distance=19mm,
+  level 1/.style={sibling distance=64mm},
+  level 2/.style={sibling distance=38mm},
   edge from parent/.style={draw,-{Latex[length=2mm]}}]
-\node[draw,rounded corners,fill=cBlueBg] {\h{גיל מעל $50$?}}
-  child {node[draw,rounded corners,fill=cGreenBg] {\h{לחץ־דם מעל $140$?}}
-    child {node[draw,fill=cRedBg]   {\h{סיכון}} edge from parent node[left,xshift=-1mm]{yes}}
-    child {node[draw,fill=cGreenBg] {\h{תקין}}  edge from parent node[right,xshift=1mm]{no}}
+\node[draw,rounded corners,fill=cBlueBg] {\h{הנתונים ממוינים?}}
+  child {node[draw,rounded corners,fill=cBlueBg] {\h{גישה ישירה לפי אינדקס?}}
+    child {node[draw,fill=cGreenBg] {\h{חיפוש בינארי}} edge from parent node[left,xshift=-1mm]{yes}}
+    child {node[draw,fill=cAmberBg] {\h{חיפוש סדרתי}} edge from parent node[right,xshift=1mm]{no}}
     edge from parent node[left,xshift=-1mm]{yes}}
-  child {node[draw,fill=cGreenBg] {\h{תקין}} edge from parent node[right,xshift=1mm]{no}};
+  child {node[draw,fill=cAmberBg] {\h{חיפוש סדרתי}} edge from parent node[right,xshift=1mm]{no}};
 \end{tikzpicture}
 \end{tikzpic}
+\noindent העץ מניח שאין מבנה עזר מוכן לחיפוש. אם צפויות שאילתות רבות,
+כדאי לשקול גם את העלות החד־פעמית של מיון הנתונים או של בניית אינדקס.
 
 \end{document}

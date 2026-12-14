@@ -461,11 +461,11 @@ def main_source(kind: str, language: str, main_language: str, theme: str,
         if recipe.minority_composer_id == 'paper-summary':
             extension = r'''
 \section{A Hebrew summary}
-Regularization (\h{רגולריזציה}) has a precise algebraic effect in this model:
+The formula in \eqref{eq:solution} describes the effect of regularization (\h{רגולריזציה}).
 \begin{hebrewprose}
-במודל הריבועי שהוגדר כאן, הגדלת מקדם הענישה מקרבת את נקודת המינימום לאפס.
-הנוסחה שבמשוואה~\eqref{eq:solution} מתארת קשר זה במדויק; היא אינה קובעת
-איזה מקדם ענישה מתאים לנתונים אמיתיים.
+כאשר $a\ne 0$, הגדלת מקדם הענישה מקרבת את נקודת המינימום לאפס.
+כאשר $a=0$, נקודת המינימום נשארת באפס. בחירת המקדם לנתוני מדידה
+דורשת מידע נוסף מעבר למודל הריבועי.
 \end{hebrewprose}
 '''
         body = compose_minority_body(body, 'hebrew', extension, recipe.minority_composer_id)
@@ -483,9 +483,9 @@ to complete the review.
             extension = r'''
 \section{סיכום באנגלית}
 \begin{englishprose}
-For the quadratic defined here, increasing the regularization penalty moves
-the minimizer toward zero. Equation~\eqref{eq:solution} gives the exact relation.
-It does not determine which penalty is appropriate for real observations.
+By \eqref{eq:solution}, increasing the penalty moves the minimizer toward
+zero when $a\ne 0$. When $a=0$, the minimizer stays at zero. Choosing a
+penalty for measured data requires more information than this model provides.
 \end{englishprose}
 '''
         body = compose_minority_body(body, 'english', extension, recipe.minority_composer_id)

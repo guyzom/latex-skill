@@ -1,5 +1,5 @@
 % Optional managed index gallery: explicit display locale and authored ordering.
-% Build: INDEX_PROCESSOR=makeindex INDEX_STYLE=index.ist bash scripts/build.sh example_index.tex
+% From assets/: INDEX_PROCESSOR=makeindex INDEX_STYLE=index.ist bash ../scripts/build.sh example_index.tex
 \def\lakitlanguageprofile{hebrew-with-english}
 \def\lakitindexcolumns{1} % Choose 2 only when entry count and line lengths warrant it.
 \input{preamble.tex}
@@ -26,23 +26,42 @@
 \lakitindex{english}{030000}{Index}
 
 \section{מונחים ארוכים וטקסט מעורב}
-\noindent פעולת \en{API} היא ממשק מפורש בין חלקי המערכת.
-\lakitindex{english}{010000}{API with a Hebrew explanation \h{ממשק מפורש} and a readable long description}
-\lakitindex{hebrew}{040000}{ממשק \en{API} עם תיאור עברי ארוך הנשבר באופן טבעי בתוך רוחב הטור}
-מפתח הוא שם המשמש לאיתור ערך; מספרים וסימונים מתמטיים נשארים בכיוון הקריאה שלהם.
+\noindent ממשק לתכנות יישומים (\en{API}) מגדיר אילו פעולות תוכנה אחת יכולה לבקש
+מתוכנה אחרת, אילו נתונים עליה לשלוח ומה תקבל בתשובה. למשל, יישום לניהול ספרייה
+יכול לשלוח למערכת הקטלוג את מזהה הספר ולקבל בתשובה רשימה של העותקים הזמינים.
+\lakitindex{english}{010000}{API (\h{ממשק לתכנות יישומים}), requesting a list of available copies from a library catalog using a book identifier}
+\lakitindex{hebrew}{040000}{ממשק לתכנות יישומים (\en{API}), בקשה לרשימת העותקים הזמינים בספרייה לפי מזהה הספר וקבלת תשובה ממערכת הקטלוג}
+
+\noindent מפתח הוא מזהה המשמש לאיתור רשומה. נניח שערך המפתח של הספר הוא
+\en{001} ומספרי העותקים שלו נמצאים בטווח \en{12–24}. בחיפוש לפי המפתח
+חשוב לשמור על שני האפסים המובילים, כי המזהה הוא מחרוזת.
 \lakitindex{hebrew}{050000}{מפתח, ערך \en{001} וטווח \en{12–24}}
 
 \clearpage
 \section{הסבר הנמשך על פני עמודים}
 \label{sec:index-range-start}
-\noindent הפניה יכולה לציין רצף של עמודים שבהם נמשך ההסבר. פתיחה וסגירה משתמשות באותו מונח ובאותו מפתח.
+\noindent נניח שעורך המדריך לספרייה מכין אינדקס. הוא רוצה שמי שמחפש מידע על
+בניית אינדקס יגיע גם להגדרה הקצרה בעמוד הקודם וגם לדוגמה המתחילה בעמוד זה.
+את ההגדרה הוא מסמן בהפניה לעמוד יחיד. את הדוגמה הוא מסמן בטווח עמודים.
 \lakitindexrangebegin{english}{030000}{Index}
 \lakitindexrangebegin{hebrew}{010000}{אינדקס}
+
+\noindent תחילה הוא פותח את הטווח בשתי השפות. בקבוצה העברית המונח הוא
+״אינדקס״ ומפתח המיון שלו הוא \en{010000}. בקבוצה האנגלית המונח הוא
+\en{Index} והמפתח הוא \en{030000}. המפתחות השונים מאפשרים למקם כל מונח
+לפי סדר האותיות בשפתו.
 \clearpage
-\noindent המשך ההסבר מציג את המונח בהקשר נוסף, ולכן הוא שייך לאותו טווח.
+\noindent בעמוד האחרון של הדוגמה העורך סוגר את שני הטווחים. בכל שפה הוא חוזר
+על המונח ועל מפתח המיון שבחר בפתיחה. מאחר שעמוד ההגדרה צמוד לעמוד הראשון
+של הדוגמה, תוכנת המיון מאחדת אותם לטווח אחד שמתחיל בהגדרה ומסתיים כאן.
+
+\noindent כדי לבדוק את התוצאה, פתחו את האינדקס בסוף המסמך. לחצו על המספר
+הראשון בשורה של ״אינדקס״ כדי להגיע להגדרה, ועל המספר האחרון בטווח כדי
+לחזור לכאן. נסו זאת גם בשורה של \en{Index}.
 \lakitindexrangeend{english}{030000}{Index}
 \lakitindexrangeend{hebrew}{010000}{אינדקס}
-ראו גם את תחילת ההסבר בסעיף~\ref{sec:index-range-start}.
+
+\noindent לתחילת הדוגמה חזרו לסעיף~\ref{sec:index-range-start}.
 \clearpage
 \printindex
 \end{document}

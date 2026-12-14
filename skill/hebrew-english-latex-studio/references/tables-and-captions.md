@@ -274,8 +274,11 @@ Hebrew/Latin faces within the same family/size policy.
 Custom `\figcap` / `\tabcap` retain their counters, raised object destinations,
 `nameref` metadata and optional short list entries. Put `\label` inside their
 caption argument. Frameless tables target the measured table top; the historical
-frame cushion applies only within `tablebox`. Check that a reference lands at its
-own table rather than above the preceding heading. Native `\caption` / `\captionof` use the caption package's
+frame cushion applies only within `tablebox`. A newline after `\end{tabular}`
+or its language wrapper does not consume line width before a frameless table's
+anchor. Keep explicit spacing out of this gap. The generic PDF check measures
+caption clearance and available frame bounds. For frameless tables, verify the
+actual table top visually or against the top rule in a layout-specific test. Native `\caption` / `\captionof` use the caption package's
 own counters and anchors; optional subcaption inherits the paragraph font.
 For a new document, choose custom or native captions consistently for each
 object kind. They are distinct counter APIs; mixing them does not create one

@@ -109,7 +109,8 @@
   {
     % The explicit optional form does not reuse hyperref's current native
     % Hfootnote target. Supply a separate, stable keyed target ourselves.
-    \footnotetext[#2]{\hypertarget{hllnote.#1}{}%
+    % Raise the keyed destination above the first line, as for native notes.
+    \footnotetext[#2]{\Hy@raisedlink{\hypertarget{hllnote.#1}{}}%
       \prop_item:Nn \g__hllnotes_body_prop {#1}}
   }
 \cs_generate_variant:Nn \__hllnotes_emit:nn { nV }
