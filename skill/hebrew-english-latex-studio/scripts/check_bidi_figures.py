@@ -166,7 +166,8 @@ import re
 import sys
 sys.dont_write_bytecode = True
 from heading_source import (
-    COMMAND, clean_source, definition, group, inline_literal_end, label_findings, skip_space,
+    COMMAND, URL_COMMANDS, clean_source, definition, group, inline_literal_end,
+    label_findings, skip_space,
 )
 from language_context import LanguageContext, LanguageConfig, clean_language_source, declared_config
 from architecture_contract import (
@@ -704,20 +705,22 @@ RANGE_SEP_PAT = re.compile(
     rf'{_RANGE_NUMBER}(?:\\%|₪)?')
 # v3.57 REF-RANGE-REORDER — the same reversal for cross-reference ranges/lists:
 # \ref{a}–\ref{b} renders "1.2–1.1", \eqref{a}–\eqref{b} renders "(1.2)–(1.1)".
-# Measured separators include – — ־ -- --- and a comma followed by a space.
-# A bare slash and an unspaced comma keep the order. \autoref adds a local
-# category name to each number (e.g. סעיף 1.1). \nameref prints an authored
-# title. Both commands are deliberately excluded from _NUMBER_REF.
-# v3.69: \cite added. Each \cite is its own LTR isolate (the v3.54 \@cite
-# wrap), so `\cite{a}–\cite{c}` lays out RIGHT-TO-LEFT — measured `[3]–[1]`,
-# the exact visual of BIDI-45's reversed \eqref range; `\cite{a}, \cite{b}`
-# shows `[2], [1]`. A nonbreaking space after the comma has the same effect.
-# Use one \cite{a,b,c} for a list ([1, 2, 3]) or \en{\cite{a}–\cite{c}}
-# for a range ([1]–[3]). Both forms preserve the authored order in the PDF.
-_NUMBER_REF = r'\\(?:(?:eq|page)?ref\*?|cite)(?:\s*\[[^\]]*\])?\s*\{'
+# Two plain numeric \ref values keep their order across a bare comma, slash
+# or ASCII hyphen. A space after the separator breaks that numeric run.
+# \eqref, \cite and \pageref each isolate their output. With even one such
+# endpoint, the pair reverses across those separators with or without spaces.
+# \autoref adds a local category name and \nameref prints an authored title.
+_PLAIN_REF = r'\\ref\*?\s*\{'
+_ISOLATED_REF = r'\\(?:(?:eq|page)ref\*?|cite(?:\s*\[[^\]]*\])?)\s*\{'
+_NUMBER_REF = rf'(?:{_PLAIN_REF}|{_ISOLATED_REF})'
+_REF_KEY_END = r'[^{}]*\}'
+_REF_SEPARATOR = rf'{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{1,3}}|[,/]){_RANGE_SPACE}*'
+_PLAIN_REF_SEPARATOR = (rf'{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE})'
+                        rf'|[-/](?=\s)){_RANGE_SPACE}*')
 REF_RANGE_PAT = re.compile(
-    rf'{_NUMBER_REF}[^{{}}]*\}}{_RANGE_SPACE}*(?:{_RANGE_DASH}|-{{2,3}}|,(?={_RANGE_SPACE}))'
-    rf'{_RANGE_SPACE}*{_NUMBER_REF}')
+    rf'{_ISOLATED_REF}{_REF_KEY_END}{_REF_SEPARATOR}{_NUMBER_REF}'
+    rf'|{_PLAIN_REF}{_REF_KEY_END}{_REF_SEPARATOR}{_ISOLATED_REF}'
+    rf'|{_PLAIN_REF}{_REF_KEY_END}{_PLAIN_REF_SEPARATOR}{_PLAIN_REF}')
 # v3.25: -- between two \ref/\eqref commands ("(2.2)--(2.3)" range idiom) —
 # at source level the run sits between } and \, so neither Hebrew- nor
 # Latin-adjacency fires; renders as literal hyphens all the same.
@@ -1648,11 +1651,10 @@ def _orphan_percent(line: str):
     the '%' or nothing after it, and is left silent. Caller guarantees the line
     is not inside a verbatim/lstlisting block. Returns an evidence snippet or
     None."""
-    # blank inline literal spans where '%' is NOT a comment (\verb|..|, code, url)
-    s = re.sub(r'\\(?:verb\*?|lstinline)\s*(\|[^|\n]*\||![^!\n]*!)',
-               lambda m: ' ' * len(m.group()), line)
-    s = re.sub(r'\\(?:code|codeline|texttt|url|path|href|nolinkurl)\s*\{[^{}]*\}',
-               lambda m: ' ' * len(m.group()), s)
+    if '%' not in line:
+        return None
+    s = re.sub(r'\\(?:code|codeline|texttt)\s*\{[^{}]*\}',
+               lambda m: ' ' * len(m.group()), _blank_inline_literals(line))
     p = -1
     for m in re.finditer(r'%', s):
         i = m.start()
@@ -1696,8 +1698,15 @@ def _inline_literal_calls(text: str, *, skip_code=False):
             i += 1
             continue
         i = command.end()
-        if skip_code and command[1] in {'code', 'codeline', 'texttt', 'url',
-                                        'path', 'href', 'nolinkurl'}:
+        if command[1] in URL_COMMANDS:
+            stop = inline_literal_end(text, i, command[1])
+            if stop is not None:
+                # URLs are opaque but need no verb-in-RTL warning.
+                if not skip_code:
+                    yield command.start(), stop
+                i = stop
+                continue
+        if skip_code and command[1] in {'code', 'codeline', 'texttt'}:
             body = group(groups, i)
             if body:
                 i = body[1]
@@ -1710,7 +1719,7 @@ def _inline_literal_calls(text: str, *, skip_code=False):
 
 
 def _blank_inline_literals(line: str) -> str:
-    r"""Blank only completed, actual \verb/\lstinline calls; retain positions."""
+    r"""Blank completed inline literals and URL destinations; retain positions."""
     chars = list(line)
     for start, end in _inline_literal_calls(line):
         if end is not None:
@@ -4141,8 +4150,10 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
     Pre-document providers are inspected with the frozen document config but
     cannot replace the document's body locale with their fallback declarations.
     """
+    # LuaLaTeX looks up imports next to the invoked name, even for a symlink.
+    compilation_dir = root.parent.resolve()
     root = root.resolve()
-    boundary = (project_root or root.parent).resolve()
+    boundary = (project_root or compilation_dir).resolve()
     contexts: dict[Path, list[LanguageContext]] = {}
     findings: dict[Path, list[tuple[int, str, str]]] = {}
     active: set[Path] = set()
@@ -4154,8 +4165,8 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
             findings[path].append(finding)
 
     try:
-        raw = root.read_text(encoding='utf-8')
         root.relative_to(boundary)
+        raw = root.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError, ValueError) as error:
         unresolved(root, '', 0, str(error))
         return contexts, findings
@@ -4211,7 +4222,7 @@ def document_language_contexts(root: Path, project_root: Path | None = None):
                 unresolved(path, raw, offset, detail)
         return context
 
-    visit(Dependency(root, 'tex', (root.parent,)), config.main, False)
+    visit(Dependency(root, 'tex', (compilation_dir,)), config.main, False)
     return contexts, findings
 
 
@@ -4237,6 +4248,9 @@ def main(argv, *, resolve_includes=True):
     scope_ltr, scope_list, scope_caps, scope_languages, scope_documents, _seen = (
         {}, {}, {}, {}, {}, set())
     prepared_documents = {}
+    document_paths = {}
+    explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT') if resolve_includes else None
+    boundary = Path(explicit_root).resolve() if explicit_root else None
 
     def _ingest_language(p, scope):
         try:
@@ -4251,9 +4265,7 @@ def main(argv, *, resolve_includes=True):
         if (resolve_includes and not owns_document
                 and (os.path.basename(p) == 'main.tex'
                      or os.path.realpath(p) == os.path.realpath(files[0]))):
-            explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT')
-            prepared = document_language_contexts(
-                Path(p), Path(explicit_root) if explicit_root else None)
+            prepared = document_language_contexts(Path(p), boundary)
             if any(context.has_document for visits in prepared[0].values()
                    for context in visits):
                 owns_document = True
@@ -4261,7 +4273,9 @@ def main(argv, *, resolve_includes=True):
         # Only an actual document owns the profile for sibling source parts;
         # the preamble provider's fallback must not override a document hook.
         if owns_document:
-            scope_documents.setdefault(scope, set()).add(Path(p).resolve())
+            document = Path(p).resolve()
+            document_paths.setdefault(document, Path(p))
+            scope_documents.setdefault(scope, set()).add(document)
             if ctx.config.explicit:
                 scope_languages.setdefault(scope, set()).add(ctx.config)
 
@@ -4293,17 +4307,21 @@ def main(argv, *, resolve_includes=True):
         _ingest_language(path, _sc)
         _dir = os.path.dirname(os.path.realpath(path))
         for _base in {_dir, os.path.dirname(_dir), _sc}:
-            _ingest_language(os.path.join(_base, 'main.tex'), _sc)
+            # Skip unrelated parent projects during discovery. Explicit
+            # arguments above still report violations of the project root.
+            candidate = Path(_base) / 'main.tex'
+            if boundary is None or candidate.resolve().is_relative_to(boundary):
+                _ingest_language(candidate, _sc)
         for _mp in _alias_sources(path):
-            _ingest(_mp, _sc)
+            if boundary is None or Path(_mp).resolve().is_relative_to(boundary):
+                _ingest(_mp, _sc)
     language_contexts, language_findings = {}, {}
     documents = (set().union(*scope_documents.values())
                  if resolve_includes and scope_documents else set())
     prepared_all = {}
     for document in sorted(documents):
-        explicit_root = os.environ.get('HEBREW_LATEX_PROJECT_ROOT')
         prepared_all[document] = prepared_documents.get(document) or document_language_contexts(
-            document, Path(explicit_root) if explicit_root else None)
+            document_paths[document], boundary)
     # A child carrying a document boundary is still a visit of the root. It
     # must not create an independent default-Hebrew/font-policy interpretation.
     included_documents = {path for document, (contexts, _) in prepared_all.items()
@@ -4418,7 +4436,9 @@ def main(argv, *, resolve_includes=True):
         print("                        Plain unspaced 5-10 and 2020/2021 keep their order.")
         print("  REF-RANGE-REORDER  -> \\ref{a}–\\ref{b} renders \"1.2–1.1\" and")
         print("                        \\eqref{a}–\\eqref{b} renders \"(1.2)–(1.1)\". A comma")
-        print(r"                        followed by a space or ~ also reverses the references.")
+        print(r"                        followed by a space also reverses the references.")
+        print(r"                        With \eqref, \pageref or \cite, even an unspaced")
+        print(r"                        comma, slash or single hyphen reverses the pair.")
         print(r"                        Use \en{\eqref{a}–\eqref{b}} or one \cite{a,b}.")
         print("  ADJACENT-LTR-ISLANDS -> \\en{A}, \\en{B} / \\en{A} / \\en{B} reorder to")
         print("                        \"B, A\" / \"B / A\". Merge into ONE island:")

@@ -144,6 +144,73 @@ def make_critical_routes(
     base.unlink()
 
 
+def check_local_objects(root: Path, base: Path) -> None:
+    """Bad local targets can disappear or be normalized to page one by MuPDF."""
+    for surface in ('link', 'bookmark'):
+        for case in ('catalog', 'null', 'indirect', 'dest'):
+            path = root / f'{surface}-{case}.pdf'
+            with fitz.open(base) as doc:
+                xref = (doc[0].get_links()[0]['xref'] if surface == 'link'
+                        else doc.get_toc(simple=False)[0][3]['xref'])
+                target = f'[{doc.page_xref(0)} 0 R /Fit]'
+                if case == 'catalog':
+                    target = f'[{doc.pdf_catalog()} 0 R /XYZ 72 700 0]'
+                elif case == 'null':
+                    target = 'null'
+                elif case == 'indirect':
+                    indirect = doc.get_new_xref()
+                    doc.update_object(indirect, target)
+                    target = f'{indirect} 0 R'
+                if case == 'dest':
+                    doc.xref_set_key(xref, 'A', 'null')
+                    doc.xref_set_key(xref, 'Dest', target)
+                else:
+                    doc.xref_set_key(xref, 'A', f'<< /S /GoTo /D {target} >>')
+                doc.save(path)
+            result = run(path)
+            output = result.stdout + result.stderr
+            if case in ('catalog', 'null'):
+                assert result.returncode == 1, output
+                assert f'[{surface.upper()}-TARGET-OBJECT-INVALID]' in output, output
+            else:
+                assert result.returncode == 0 and 'direct-actions=7' in output, output
+
+    # External actions may use a numeric page instead of a local page object.
+    external = root / 'external.pdf'
+    with fitz.open(base) as doc:
+        xref = doc[0].get_links()[0]['xref']
+        doc.xref_set_key(xref, 'A', '<< /S /GoToR /F (other.pdf) /D [0 /Fit] >>')
+        doc.save(external)
+    result = run(external)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def check_repeated_titles(root: Path) -> None:
+    """Numbered sections may share bookmark text and a physical page."""
+    for mode in ('direct', 'named', 'mixed'):
+        for duplicate in (True, False):
+            path = root / f'titles-{mode}-{duplicate}.pdf'
+            with fitz.open() as doc:
+                doc.new_page()
+                doc.set_toc([[1, 'Example', 1], [1, 'Example', 1]])
+                page = doc.page_xref(0)
+                first = f'[{page} 0 R /XYZ 72 700 0]'
+                second = first if duplicate else f'[{page} 0 R /XYZ 72 600 0]'
+                if mode != 'direct':
+                    doc.xref_set_key(doc.pdf_catalog(), 'Dests',
+                                     f'<< /section.1 {first} /section.2 {second} >>')
+                    first = '(section.1)'
+                    if mode == 'named':
+                        second = '(section.2)'
+                for xref, dest in zip(doc.get_outline_xrefs(), (first, second)):
+                    doc.xref_set_key(xref, 'A', f'<< /S /GoTo /D {dest} >>')
+                doc.save(path)
+            result = run(path)
+            output = result.stdout + result.stderr
+            assert result.returncode == int(duplicate), output
+            assert ('[BOOKMARK-DUPLICATE-ADJACENT]' in output) == duplicate, output
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -155,6 +222,14 @@ def main() -> None:
         make_pdf(direct, navigable=True, action_mode="direct")
         make_pdf(named, navigable=True, action_mode="named")
         make_pdf(unresolved, navigable=True, action_mode="unresolved")
+
+        image = root / 'page.png'
+        with fitz.open(direct) as pdf:
+            pdf[0].get_pixmap().save(image)
+        assert run(image).returncode == 2
+
+        check_local_objects(root, direct)
+        check_repeated_titles(root)
 
         default_unstructured = run(broken)
         default_output = default_unstructured.stdout + default_unstructured.stderr

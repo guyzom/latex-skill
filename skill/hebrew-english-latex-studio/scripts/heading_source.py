@@ -14,6 +14,8 @@ from dataclasses import dataclass
 import re
 
 COMMAND = re.compile(r"\\([A-Za-z@]+|[^\r\n])")
+URL_COMMANDS = frozenset({'url', 'path', 'nolinkurl', 'href'})
+INLINE_LITERALS = URL_COMMANDS | {'verb', 'lstinline'}
 HEADINGS = {'part': -1, 'chapter': 0, 'section': 1, 'subsection': 2,
             'subsubsection': 3, 'paragraph': 4, 'subparagraph': 5}
 LITERAL = re.compile(r'\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting\*?|minted|alltt|comment)\}')
@@ -101,7 +103,7 @@ def _option_end(text: str, pos: int) -> int | None:
 
 
 def inline_literal_end(text: str, pos: int, command: str) -> int | None:
-    """Only a completed, same-line literal receives an exemption.
+    """Only a completed literal receives an exemption.
 
     In ordinary source, verb uses the same character at both ends (even `{`);
     lstinline additionally accepts a `}` terminator for its braced form.
@@ -111,6 +113,22 @@ def inline_literal_end(text: str, pos: int, command: str) -> int | None:
     not interpreted. This acyclic base helper is shared by heading consumers,
     the source-hazard mask, and the source resolver's compatibility API.
     """
+    # A raw percent in a URL is data. Stop before href's visible label.
+    # Restrict delimiter syntax to pipes to avoid taking TikZ path options
+    # or coordinates for a literal. Never mask an incomplete argument.
+    if command in URL_COMMANDS:
+        opening = skip_space(text, pos)
+        if command == 'href' and text[opening:opening + 1] == '[':
+            option_end = _option_end(text, opening)
+            if option_end is None:
+                return None
+            opening = skip_space(text, option_end)
+        if command != 'href' and text[opening:opening + 1] == '|':
+            close = text.find('|', opening + 1, _comment_end(text, opening))
+            return close + 1 if close >= 0 else None
+        arg = group(text, opening)
+        return arg[1] if arg else None
+
     # verb makes end-of-line active before looking for its delimiter.
     # Horizontal whitespace is ignored here, never an entire following line.
     while pos < len(text) and text[pos] in " \t":
@@ -154,7 +172,7 @@ def clean_source(raw: str) -> str:
             cmd = COMMAND.match(text, i)
             if cmd:
                 end = cmd.end()
-                if cmd[1] in {'verb', 'lstinline'}:
+                if cmd[1] in INLINE_LITERALS:
                     stop = inline_literal_end(text, end, cmd[1])
                     if stop is not None:
                         chars[i:stop] = blank(text[i:stop]); i = stop

@@ -23,6 +23,7 @@ import sys
 import unicodedata
 
 from fontTools.ttLib import TTFont
+from heading_source import COMMAND, INLINE_LITERALS, inline_literal_end
 from font_policy import (
     HEBREW_ALLOWED,
     LATIN_COMBINING_ALLOWED,
@@ -43,17 +44,22 @@ from font_policy import (
 def _strip_comment(line: str) -> str:
     r"""Blank the comment tail. Backslash-PARITY aware: \% is a literal percent,
     but \\% (table line-break then %) DOES start a comment."""
+    if '%' not in line:
+        return line
+    # Keep the literal characters for charset validation. Only skip over
+    # them when looking for the beginning of a real TeX comment.
     i = 0
-    while True:
-        j = line.find('%', i)
-        if j < 0:
-            return line
-        k = j - 1
-        while k >= 0 and line[k] == '\\':
-            k -= 1
-        if (j - 1 - k) % 2 == 0:            # even backslash run -> real comment
-            return line[:j] + ' ' * (len(line) - j)
-        i = j + 1
+    while i < len(line):
+        if line[i] == '%':
+            return line[:i] + ' ' * (len(line) - i)
+        cmd = COMMAND.match(line, i)
+        if not cmd:
+            i += 1
+            continue
+        i = cmd.end()
+        if cmd[1] in INLINE_LITERALS:
+            i = inline_literal_end(line, i, cmd[1]) or i
+    return line
 
 # literal-content environments: '%' inside them is rendered text, not a comment
 VERB_OPEN = re.compile(r'\\begin\{(lstlisting|verbatim|Verbatim)\*?\}')

@@ -249,11 +249,29 @@ class LanguageContextTests(unittest.TestCase):
                 self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + '.'))
                 self.assertNotIn(flag, self.flags(declared() + 'See ' + form + '.'))
                 self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
-        for form in [r'\cite{a,b}', r'\cite{a},\cite{b}', r'\ref{a}/\ref{b}',
+        for form in [r'\cite{a,b}', r'\ref{a},\ref{b}', r'\ref{a}/\ref{b}',
                      r'\autoref{a},~\autoref{b}', r'\cite{a},\~\cite{b}',
                      r'\code{\cite{a},~\cite{b}}', r'\lstinline|\ref{a},~\ref{b}|',
                      r'\url|x/\cite{a},~\cite{b}|', r'$\ref{a},~\ref{b}$',
-                     '\\cite{a},% eaten newline\n    \\cite{b}', '\\ref{a},\n\n\\ref{b}']:
+                     '\\ref{a},% eaten newline\n    \\ref{b}', '\\ref{a},\n\n\\ref{b}']:
+            with self.subTest(control=form):
+                self.assertNotIn(flag, self.flags(declared('hebrew') + form))
+
+    def test_reference_pairs_distinguish_isolated_and_plain_numbers(self):
+        flag = 'REF-RANGE-REORDER'
+        for form in [r'\eqref{a},\eqref{b}', r'\eqref{a}/\eqref{b}', r'\eqref{a}-\eqref{b}',
+                     r'\cite{a}-\cite{b}', r'\cite{a} - \cite{b}', r'\cite{a},\cite{b}',
+                     r'\cite[p.~3]{a}/\cite[p.~4]{b}', r'\pageref*{a}-\pageref*{b}',
+                     r'\ref{a},\eqref{b}', r'\eqref{a}/\ref*{b}', r'\ref{a} - \ref{b}',
+                     r'\ref{a} / \ref{b}', '\\cite{a},% eaten newline\n  \\cite{b}',
+                     '\\eqref{a}\n-\\eqref{b}']:
+            with self.subTest(form=form):
+                self.assertIn(flag, self.flags(declared('hebrew') + 'ראו ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared() + 'See ' + form + '.'))
+                self.assertNotIn(flag, self.flags(declared('hebrew') + r'ראו \en{' + form + '}.'))
+        for form in [r'\ref{a}-\ref{b}', r'\ref*{a}/\ref{b}', r'\ref{a},\ref*{b}',
+                     r'\cite{a,b}', r'\code{\eqref{a},\eqref{b}}', r'\verb|\cite{a}-\cite{b}|',
+                     r'\autoref{a}/\autoref{b}', r'\nameref{a}-\nameref{b}']:
             with self.subTest(control=form):
                 self.assertNotIn(flag, self.flags(declared('hebrew') + form))
 
@@ -419,6 +437,28 @@ HEBREW 2020–2023'''
             output = io.StringIO()
             with redirect_stdout(output):
                 self.assertEqual(bidi.main(['bidi', str(main)]), 0, output.getvalue())
+
+    def test_percent_in_url_keeps_group_balance_and_live_tail(self):
+        for literal in (r'\url{https://example.org/a%20b}', r'\path{release 10%}',
+                        r'\path|release 10%|', r'\nolinkurl{a%20b}',
+                        r'\href{https://example.org/a%20b}{קישור}'):
+            with self.subTest(literal=literal):
+                body = 'ראו ' + literal + r' עמודים \en{12–14}. % 20–25 \input{absent}'
+                code, output = self.project_check('hebrew', body, {})
+                self.assertEqual(code, 0, output)
+                code, output = self.project_check('hebrew', body.replace(r'\en{12–14}', '12–14'), {})
+                self.assertEqual(code, 1, output)
+                self.assertIn('PROJECT/main.tex:3: [RANGE-SEP-BETWEEN-DIGITS]', output)
+                self.assertNotIn('LANGUAGE-CONTEXT-UNRESOLVED', output)
+        self.assertIn('RANGE-SEP-BETWEEN-DIGITS', self.flags(
+            r'ראו \href{https://example.org/a%20b}{עמודים 12–14}.'))
+
+    def test_url_does_not_hide_live_input(self):
+        body = r'\begin{hebrewprose}\url{https://example.org/a%20b} \input{leaf}\end{hebrewprose}'
+        code, output = self.project_check('english-with-hebrew', body, {'leaf.tex': 'עמודים 12–14.'})
+        self.assertEqual(code, 1, output)
+        self.assertIn('PROJECT/leaf.tex:1: [RANGE-SEP-BETWEEN-DIGITS]', output)
+        self.assertNotIn('LANGUAGE-CONTEXT-UNRESOLVED', output)
 
     def test_live_include_after_supported_literal_uses_both_callsite_locales(self):
         forms = [r'\verb{$sqrt${', r'\verb*{$sqrt${',
@@ -906,6 +946,17 @@ ENGLISH RESTORED'''
         code, output = self.project_check('english', r'\input{\jobname}', {})
         self.assertEqual(code, 1, output)
         self.assertIn('[LANGUAGE-CONTEXT-UNRESOLVED]', output)
+
+    def test_parent_document_outside_explicit_project_is_not_discovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / 'child'
+            project.mkdir()
+            for root in (project, project.parent):
+                (root / 'main.tex').write_text(r'\begin{document}Text\end{document}', encoding='utf-8')
+            output = io.StringIO()
+            with patch.dict(os.environ, {'HEBREW_LATEX_PROJECT_ROOT': str(project)}), redirect_stdout(output):
+                status = bidi.main(['bidi', str(project / 'main.tex')])
+            self.assertEqual(status, 0, output.getvalue())
 
     def test_explicit_mismatched_project_boundary_remains_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

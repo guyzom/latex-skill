@@ -44,6 +44,21 @@ fi
 INPUT_TEX="${1:?usage: bash build.sh doc.tex}"
 [ -f "$INPUT_TEX" ] || { echo "❌ no such file: $INPUT_TEX"; exit 2; }
 
+# A failed LuaTeX run can unlink CWD/jobname.pdf. With e.g. report.TEX,
+# stripping a literal .tex here would snapshot report.TEX.pdf while LuaTeX
+# deletes report.pdf. Reject ambiguous command-line names before any build.
+TEX="${INPUT_TEX##*/}"
+case "$TEX" in
+  -*|'&'*|*'\'*|*'"'*|*[[:cntrl:]]*)
+    echo "❌ unsupported TeX filename: $TEX"
+    exit 2 ;;
+esac
+if [[ "$TEX" != ?*.tex ]]; then
+  echo "❌ expected a nonempty filename with a lowercase .tex extension: $TEX"
+  exit 2
+fi
+STEM="${TEX%.tex}"
+
 # v4.2.0 (adopted from the parallel iteration): preflight the SCRIPT bundle
 # before compiling anything. Every gate below shells out to a sibling script;
 # a partial copy of scripts/ used to surface as a bare "No such file or
@@ -160,7 +175,7 @@ if [ -n "${DIRECT_NAVIGATION_DESTINATIONS:-}" ]; then
     PDF_NAVIGATION_ARGS+=(--require-direct-named "$pattern")
   done
 fi
-TEX_ABS="$(cd "$(dirname "$INPUT_TEX")" && pwd)/$(basename "$INPUT_TEX")"
+TEX_ABS="$(cd "$(dirname "$INPUT_TEX")" && pwd)/$TEX"
 PROJECT_ROOT="${HEBREW_LATEX_PROJECT_ROOT:-$(dirname "$TEX_ABS")}"
 if [ ! -d "$PROJECT_ROOT" ]; then
   echo "❌ HEBREW_LATEX_PROJECT_ROOT is not a directory: $PROJECT_ROOT"
@@ -218,8 +233,6 @@ python3 "$SCRIPT_DIR/verify_font_bundle.py" \
   exit 2
 }
 
-TEX="$(basename "$TEX_ABS")"
-STEM="${TEX%.tex}"
 TARGET_PDF="$(dirname "$TEX_ABS")/$STEM.pdf"
 # Fail before deriving paths, installing cleanup, or touching previous output.
 # With set -uo (not -e), unchecked mktemp failure produced /font-cache.
@@ -295,11 +308,15 @@ cleanup() {
     # the root aux is exported. Every document this pipeline builds is a
     # single \input tree (the assembly convention), where the root aux
     # carries everything.
+    _fail_aux="$(dirname "$TEX_ABS")/$STEM.failed.aux"
     if [ -f "$BUILD_DIR/$STEM.aux" ]; then
-      _fail_aux="$(dirname "$TEX_ABS")/$STEM.failed.aux"
       if python3 "$SCRIPT_DIR/atomic_replace.py" "$BUILD_DIR/$STEM.aux" "$_fail_aux" >/dev/null 2>&1; then
         echo "  ── aux preserved: $_fail_aux (map labels through THIS file)"
+      else
+        echo "  ⚠ could not preserve the current aux; use this run's log."
       fi
+    elif ! rm -f -- "$_fail_aux"; then
+      echo "  ⚠ could not remove stale diagnostic aux; use this run's log."
     fi
     _fail_pdf_pages=""
     if [ -n "${PDF:-}" ] && [ -s "$PDF" ]; then
@@ -416,6 +433,21 @@ while IFS= read -r source_file || [ -n "$source_file" ]; do
   [ -n "$source_file" ] && TEX_SOURCE_FILES[${#TEX_SOURCE_FILES[@]}]="$source_file"
 done <"$TEX_SOURCE_LIST"
 
+# Source manifests identify files by canonical path. Pass the invoked name
+# to the include-aware language checker so a symlinked root keeps TeX's CWD.
+check_bidi_sources() {
+  if [ -L "$TEX_ABS" ]; then
+    local path
+    local -a paths
+    paths=("$TEX_ABS")
+    for path in "$@"; do
+      [ "$path" -ef "$TEX_ABS" ] || paths+=("$path")
+    done
+    set -- "${paths[@]}"
+  fi
+  HEBREW_LATEX_PROJECT_ROOT="$PROJECT_ROOT" python3 "$SCRIPT_DIR/check_bidi_figures.py" "$@"
+}
+
 # 0) Source pre-checks (HARD gates, before compilation).
 # Catches stray/confusable codepoints — esp. Arabic ر/ي masquerading as Hebrew
 # resh/yod — that compile to silent tofu. See scripts/check_charset.py.
@@ -427,7 +459,7 @@ if [ -f "$SCRIPT_DIR/check_charset.py" ]; then
 fi
 if [ -f "$SCRIPT_DIR/check_bidi_figures.py" ]; then
   echo "▶ bidi / figure source gate:"
-  if ! python3 "$SCRIPT_DIR/check_bidi_figures.py" "${TEX_SOURCE_FILES[@]}"; then
+  if ! check_bidi_sources "${TEX_SOURCE_FILES[@]}"; then
     echo "✗ bidi / figure source gate failed. BUILD NOT OK."
     exit 1
   fi
@@ -449,7 +481,7 @@ fi
 # unchanged and alter pass N+1. The state digest covers the PDF plus every
 # TeX-readable auxiliary family used by this pipeline.
 LATEX=(lualatex --no-shell-escape -interaction=nonstopmode -halt-on-error -recorder
-       -output-directory="$BUILD_DIR")
+       -jobname="$STEM" -output-directory="$BUILD_DIR")
 FLS="$BASE.fls"
 ACTUAL_SOURCE_LIST="$BUILD_DIR/actual-sources.txt"
 ACTUAL_TEX_SOURCE_LIST="$BUILD_DIR/actual-tex-sources.txt"
@@ -537,8 +569,7 @@ check_recorded_sources() {
     return 1
   fi
   python3 "$SCRIPT_DIR/check_charset.py" "${ACTUAL_SOURCE_FILES[@]}" || return 1
-  python3 "$SCRIPT_DIR/check_bidi_figures.py" \
-    "${ACTUAL_TEX_SOURCE_FILES[@]}" || return 1
+  check_bidi_sources "${ACTUAL_TEX_SOURCE_FILES[@]}" || return 1
   python3 "$SCRIPT_DIR/check_source_hazards.py" \
     "${ACTUAL_TEX_SOURCE_FILES[@]}" || return 1
   python3 "$SCRIPT_DIR/check_runtime_fonts.py" "$LOG" \
